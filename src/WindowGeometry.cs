@@ -20,6 +20,8 @@ namespace WSLBox
         { return new SavedWindowBounds { Left = value.Left, Top = value.Top, Width = value.Width, Height = value.Height }; }
     }
     internal enum PointerSnap { None, Maximize, Left, Right }
+    [Flags]
+    internal enum ScreenEdges { None = 0, Left = 1, Top = 2, Right = 4, Bottom = 8 }
     internal enum GridLineStyle { Off, Solid, Dashed }
 
     internal sealed class IconGrid
@@ -154,6 +156,34 @@ namespace WSLBox
 
     internal static class WindowGeometry
     {
+        public static ScreenEdges Contact(Rect window, Rect work)
+        {
+            const double tolerance = 1;
+            ScreenEdges edges = ScreenEdges.None;
+            if (Math.Abs(window.Left - work.Left) <= tolerance) edges |= ScreenEdges.Left;
+            if (Math.Abs(window.Top - work.Top) <= tolerance) edges |= ScreenEdges.Top;
+            if (Math.Abs(window.Right - work.Right) <= tolerance) edges |= ScreenEdges.Right;
+            if (Math.Abs(window.Bottom - work.Bottom) <= tolerance) edges |= ScreenEdges.Bottom;
+            return edges;
+        }
+
+        public static Rect PreserveContact(Rect window, Rect work, ScreenEdges edges)
+        {
+            if ((edges & ScreenEdges.Left) != 0) window.X = work.Left;
+            else if ((edges & ScreenEdges.Right) != 0) window.X = work.Right - window.Width;
+            if ((edges & ScreenEdges.Top) != 0) window.Y = work.Top;
+            else if ((edges & ScreenEdges.Bottom) != 0) window.Y = work.Bottom - window.Height;
+            return window;
+        }
+
+        public static Rect Contain(Rect window, Rect work)
+        {
+            double width = Math.Min(window.Width, work.Width);
+            double height = Math.Min(window.Height, work.Height);
+            return new Rect(Math.Max(work.Left, Math.Min(window.Left, work.Right - width)),
+                Math.Max(work.Top, Math.Min(window.Top, work.Bottom - height)), width, height);
+        }
+
         // All inputs are WPF device-independent coordinates. During a drag the
         // pointer stays attached to the same part of the restored caption.
         public static Rect Restore(Rect remembered, Rect work, Point? pointer, double ratio, double captionOffset)
@@ -176,8 +206,7 @@ namespace WSLBox
             }
             else
             {
-                x = Math.Max(work.Left, Math.Min(x, work.Right - width));
-                y = Math.Max(work.Top, Math.Min(y, work.Bottom - height));
+                return Contain(new Rect(x, y, width, height), work);
             }
             return new Rect(x, y, width, height);
         }

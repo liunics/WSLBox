@@ -53,6 +53,7 @@ namespace WSLBox
    </Trigger>
    <Trigger Property='IsPressed' Value='True'><Setter TargetName='plate' Property='Opacity' Value='0.72'/></Trigger>
    <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='plate' Property='BorderBrush' Value='{DynamicResource {x:Static SystemColors.HighlightBrushKey}}'/></Trigger>
+   <Trigger Property='IsEnabled' Value='False'><Setter TargetName='plate' Property='Opacity' Value='0.42'/></Trigger>
   </ControlTemplate.Triggers>
  </ControlTemplate></Setter.Value></Setter>
 </Style>
@@ -192,6 +193,24 @@ namespace WSLBox
             group.Freeze(); var image = new DrawingImage(group); image.Freeze();
             return new System.Windows.Controls.Image { Source = image, Width = 20, Height = 20 };
         }
+        internal static Image ResizeHandle(bool right)
+        {
+            var dots = new GeometryGroup();
+            for (int row = 0; row < 3; row++)
+                for (int column = 0; column <= row; column++)
+                    dots.Children.Add(new EllipseGeometry(new Point(right ? 10 - column * 4 : 2 + column * 4, 2 + row * 4), 1, 1));
+            var art = new DrawingGroup();
+            art.Children.Add(new GeometryDrawing(Brushes.Transparent, null, new RectangleGeometry(new Rect(0, 0, 12, 12))));
+            art.Children.Add(new GeometryDrawing(Text, null, dots));
+            art.Freeze();
+            return new Image
+            {
+                Source = new DrawingImage(art), Width = 12, Height = 12, Opacity = 0.55, IsHitTestVisible = false,
+                HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(6)
+            };
+        }
+
         public static ImageSource Fallback(bool folder)
         {
             var group = new DrawingGroup();

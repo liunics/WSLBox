@@ -576,6 +576,18 @@
     "zh-CN": "列表",
     "en-US": "List"
   },
+  "ui.window_corners": {
+    "zh-CN": "窗口边角",
+    "en-US": "Window corners"
+  },
+  "ui.rounded_corners": {
+    "zh-CN": "圆角",
+    "en-US": "Rounded"
+  },
+  "ui.square_corners": {
+    "zh-CN": "直角",
+    "en-US": "Square"
+  },
   "ui.window_layer": {
     "zh-CN": "窗口层级",
     "en-US": "Window stacking"
@@ -1388,9 +1400,13 @@
     "zh-CN": "虚线",
     "en-US": "Dashed"
   },
-  "ui.icon_column_count": {
-    "zh-CN": "{0} 列",
-    "en-US": "{0} columns"
+  "ui.increase_icon_columns": {
+    "zh-CN": "增加图标列数",
+    "en-US": "Increase icon columns"
+  },
+  "ui.decrease_icon_columns": {
+    "zh-CN": "减少图标列数",
+    "en-US": "Decrease icon columns"
   },
   "ui.icon_spacing": {
     "zh-CN": "图标间距",

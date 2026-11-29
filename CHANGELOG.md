@@ -2,6 +2,13 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md)
 
+## 1.8.1
+
+- Use a number field with up and down buttons to set icon columns.
+- Choose rounded or square corners for each box. Rounded is the default.
+- Resize from either free side or bottom corner. When a box touches a screen edge, only the opposite corner shows a resize handle.
+- Keep boxes inside the screen work area after dragging, including when edge snapping is turned off.
+
 ## 1.8.0
 
 - Use a square icon grid with adjustable column count and spacing. Drag the box edges to resize in whole cells and save the layout. List view keeps its own dimensions.

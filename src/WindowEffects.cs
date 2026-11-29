@@ -64,26 +64,38 @@ namespace WSLBox
                 && Math.Abs(actual.Width - expected.Width) <= 1 && Math.Abs(actual.Height - expected.Height) <= 1;
         }
 
-        internal static void ApplyBounds(Window window, Rect logical)
+        internal static void ApplyBounds(Window window, Rect logical, bool exact = false)
         {
-            if (BoundsMatch(window, logical)) return;
+            if (!exact && BoundsMatch(window, logical)) return;
             var handle = new WindowInteropHelper(window).Handle;
             if (handle == IntPtr.Zero) return;
             Rect target = DeviceBounds(window, logical);
+            int x = (int)Math.Round(target.Left), y = (int)Math.Round(target.Top);
+            int width = (int)Math.Round(target.Right) - x, height = (int)Math.Round(target.Bottom) - y;
+            Rect current;
+            if (exact && TryGetBounds(window, out current) && current == new Rect(x, y, width, height)) return;
             const uint noZOrderOrActivation = 0x0014;
-            SetWindowPos(handle, IntPtr.Zero, (int)Math.Round(target.Left), (int)Math.Round(target.Top),
-                (int)Math.Round(target.Width), (int)Math.Round(target.Height), noZOrderOrActivation);
+            SetWindowPos(handle, IntPtr.Zero, x, y, width, height, noZOrderOrActivation);
         }
 
-        internal static int ResizeHit(Rect bounds, Point point, DpiScale dpi)
+        internal static bool CanResizeCorner(ScreenEdges edges, ScreenEdges side)
+        {
+            ScreenEdges corner = side | ScreenEdges.Bottom;
+            return (edges & corner) == corner;
+        }
+
+        internal static int ResizeHit(Rect bounds, Point point, DpiScale dpi, ScreenEdges edges)
         {
             if (!bounds.Contains(point)) return 0;
+            double left = (point.X - bounds.Left) / dpi.DpiScaleX;
             double right = (bounds.Right - point.X) / dpi.DpiScaleX;
             double bottom = (bounds.Bottom - point.Y) / dpi.DpiScaleY;
-            // Keep the full bottom-right grip usable for diagonal sizing.
-            if (right <= 15 && bottom <= 15) return 17; // HTBOTTOMRIGHT
-            if (right <= 5) return 11; // HTRIGHT
-            if (bottom <= 5) return 15; // HTBOTTOM
+            const double corner = 21, edge = 5;
+            if (bottom <= corner && left <= corner && CanResizeCorner(edges, ScreenEdges.Left)) return 16; // HTBOTTOMLEFT
+            if (bottom <= corner && right <= corner && CanResizeCorner(edges, ScreenEdges.Right)) return 17; // HTBOTTOMRIGHT
+            if (left <= edge && (edges & ScreenEdges.Left) != 0) return 10; // HTLEFT
+            if (right <= edge && (edges & ScreenEdges.Right) != 0) return 11; // HTRIGHT
+            if (bottom <= edge && (edges & ScreenEdges.Bottom) != 0) return 15; // HTBOTTOM
             return 0;
         }
         [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]

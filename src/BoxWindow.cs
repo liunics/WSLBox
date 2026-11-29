@@ -76,7 +76,8 @@ namespace WSLBox
         private bool showingTrash, trashListing;
         private Entry[] listedTrashEntries;
         private string trashDirectory;
-        private readonly ResizeGrip grip = new ResizeGrip();
+        private readonly Image leftGrip = Theme.ResizeHandle(false), rightGrip = Theme.ResizeHandle(true);
+        private ScreenEdges resizeEdges;
         private readonly Button viewButton;
         private readonly Button lockButton;
         private readonly Button collapseButton, backButton, forwardButton;
@@ -143,7 +144,7 @@ namespace WSLBox
             Icon = Branding.Image;
             Background = Brushes.Transparent; Foreground = Theme.Text;
             FontFamily = new FontFamily("Microsoft YaHei UI"); FontSize = 13;
-            ShowInTaskbar = false; Topmost = settings.WindowLayer == "top"; ResizeMode = ResizeMode.CanResizeWithGrip;
+            ShowInTaskbar = false; Topmost = settings.WindowLayer == "top"; ResizeMode = ResizeMode.CanResize;
             Resources = Theme.Resources(); MinWidth = MinimumBoxWidth;
             Width = settings.Bounds.Width; Height = settings.Bounds.Height; Left = settings.Bounds.Left; Top = settings.Bounds.Top;
             // Clamp to the desktop in WPF device-independent coordinates.
@@ -157,7 +158,6 @@ namespace WSLBox
             StoreNormalBounds();
 
             var outer = new Grid();
-            plate.CornerRadius = new CornerRadius(10);
             plate.BorderThickness = new Thickness(1);
             plate.BorderBrush = new SolidColorBrush(Color.FromArgb(65, 200, 214, 233));
             const double rightInset = 7;
@@ -271,6 +271,7 @@ namespace WSLBox
                 header.ReleaseMouseCapture();
                 if (moved)
                 {
+                    captionDevice = PointToScreen(e.GetPosition(this));
                     RememberMonitor();
                     if (target == PointerSnap.None) RememberMovedBox();
                     else ApplyPointerSnap(target, WorkAreaAt(captionDevice));
@@ -450,15 +451,14 @@ namespace WSLBox
             Grid.SetRow(body, 1); layout.Children.Add(body);
             status.Foreground = Theme.Muted; status.FontSize = 11; status.TextWrapping = TextWrapping.NoWrap;
             status.TextTrimming = TextTrimming.CharacterEllipsis;
-            status.Margin = new Thickness(4, 0, rightInset, 0); status.Visibility = Visibility.Collapsed;
+            status.Margin = new Thickness(18, 0, 18, 0); status.Visibility = Visibility.Collapsed;
             status.Padding = new Thickness(3, 2, 3, 2);
             status.IsHitTestVisible = false; status.ClipToBounds = true;
             status.Background = Brushes.Transparent;
             status.Foreground = Theme.Text;
             status.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetRow(status, 2); layout.Children.Add(status);
-            grip.Width = grip.Height = 15; grip.HorizontalAlignment = HorizontalAlignment.Right;
-            grip.VerticalAlignment = VerticalAlignment.Bottom; grip.Opacity = 0.4; outer.Children.Add(grip);
+            outer.Children.Add(leftGrip); outer.Children.Add(rightGrip);
             BuildMenus();
 
             PreviewMouseDown += async (s, e) => {
@@ -473,7 +473,7 @@ namespace WSLBox
             hoverTimer.Tick += (s, e) => HoverTick();
             IsVisibleChanged += async (s, e) => {
                 ++thumbnailGeneration;
-                if (IsVisible) QueueBottomPlacement();
+                if (IsVisible) { QueueBottomPlacement(); UpdateResizeGrips(); }
                 if (!IsVisible) { hoverTimer.Stop(); SetHoverExpanded(false); ClearDropPreview(); }
                 if (IsVisible && initialized && !closing)
                 {
@@ -503,7 +503,7 @@ namespace WSLBox
                 LocationChanged += (s, e) => RememberBounds();
                 SizeChanged += (s, e) => RememberBounds();
             }
-            StateChanged += OnWindowStateChanged;
+            StateChanged += (s, e) => { OnWindowStateChanged(s, e); UpdateResizeGrips(); };
             refreshTimer.Interval = TimeSpan.FromSeconds(5);
             refreshTimer.Tick += async (s, e) => {
                 if (!busy && !opening && !listing && !dragging && !captionPending && !IsContextMenuOpen && !Collapsed && WindowState != WindowState.Minimized)
@@ -521,9 +521,12 @@ namespace WSLBox
 
         private IntPtr HandleWindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            const int windowPositionChanging = 0x0046, hitTest = 0x0084, enterSizeMove = 0x0231, exitSizeMove = 0x0232;
+            const int windowPositionChanging = 0x0046, windowPositionChanged = 0x0047, hitTest = 0x0084,
+                enterSizeMove = 0x0231, exitSizeMove = 0x0232;
             if (message == windowPositionChanging && settings.WindowLayer == "bottom")
                 WindowEffects.KeepBottomPlacement(lParam);
+            if (message == windowPositionChanged && !closing)
+                UpdateResizeGrips();
             if (message == enterSizeMove)
             {
                 WindowEffects.TryGetBounds(this, out sizingStart);
@@ -553,15 +556,14 @@ namespace WSLBox
                     Persist();
                 }
             }
-            else if (message == hitTest && !closing && ResizeMode != ResizeMode.NoResize
-                && WindowState == WindowState.Normal && !settings.Maximized)
+            else if (message == hitTest && resizeEdges != ScreenEdges.None && !closing && ResizeMode != ResizeMode.NoResize)
             {
                 Rect bounds;
                 if (!WindowEffects.TryGetBounds(this, out bounds)) return IntPtr.Zero;
                 long packed = lParam.ToInt64();
                 var point = new Point(unchecked((short)packed), unchecked((short)(packed >> 16)));
                 var dpi = VisualTreeHelper.GetDpi(this);
-                int edge = WindowEffects.ResizeHit(bounds, point, dpi);
+                int edge = WindowEffects.ResizeHit(bounds, point, dpi, resizeEdges);
                 if (edge != 0)
                 {
                     handled = true;
@@ -696,28 +698,7 @@ namespace WSLBox
                 spacing.Items.Add(option);
             }
             views.Items.Add(spacing);
-            var columns = new MenuItem { Header = L10n.T("ui.icon_columns") };
-            menu.Opened += (sender, e) =>
-            {
-                columns.Items.Clear();
-                if (iconGrid == null) return;
-                int first = MinimumIconColumns();
-                int last = Math.Max(first, iconGrid.Fit(CurrentWorkArea().Width - IconWidthOverhead()));
-                int selected = Math.Max(first, Math.Min(last, settings.IconColumns));
-                for (int count = first; count <= last; count++)
-                {
-                    var option = new MenuItem { Header = L10n.F("ui.icon_column_count", count), Tag = count,
-                        IsCheckable = true, IsChecked = count == selected };
-                    option.Click += (s, args) =>
-                    {
-                        settings.IconColumns = (int)((MenuItem)s).Tag;
-                        ApplyViewSize();
-                        Persist();
-                    };
-                    columns.Items.Add(option);
-                }
-            };
-            views.Items.Add(columns);
+            var columns = AddIconColumnsControl(views);
             var gridLines = new MenuItem { Header = L10n.T("ui.icon_grid_lines") };
             foreach (var choice in new[] {
                 Tuple.Create(GridLineStyle.Off, L10n.T("ui.grid_lines_off")),
@@ -760,6 +741,20 @@ namespace WSLBox
                 }
             };
             AddBackgroundTransparencyControl();
+            var corners = new MenuItem { Header = L10n.T("ui.window_corners") };
+            foreach (bool square in new[] { false, true })
+            {
+                var option = new MenuItem { Header = L10n.T(square ? "ui.square_corners" : "ui.rounded_corners"), IsCheckable = true };
+                corners.SubmenuOpened += (s, e) => option.IsChecked = settings.SquareCorners == square;
+                option.Click += (s, e) =>
+                {
+                    settings.SquareCorners = square;
+                    ApplyAppearance();
+                    Persist();
+                };
+                corners.Items.Add(option);
+            }
+            menu.Items.Add(corners);
             var layers = new MenuItem { Header = L10n.T("ui.window_layer") };
             foreach (string value in new[] { "top", "bottom", "normal" })
             {
@@ -840,6 +835,109 @@ namespace WSLBox
                 await NativeContextMenu(PointToScreen(e.GetPosition(this)));
             };
         }
+        private static RepeatButton MenuStepper(int step, string label, Action change)
+        {
+            var button = new RepeatButton { Content = step > 0 ? "▴" : "▾", Width = 22, Height = 16,
+                Padding = new Thickness(0), ToolTip = label };
+            button.SetResourceReference(StyleProperty, "PanelStepper");
+            System.Windows.Automation.AutomationProperties.SetName(button, label);
+            button.Click += (sender, e) => change();
+            return button;
+        }
+
+        private MenuItem AddIconColumnsControl(MenuItem views)
+        {
+            string label = L10n.T("ui.icon_columns");
+            var columns = new MenuItem { Header = label, Resources = Theme.MenuControlResources() };
+            var input = new TextBox { MinWidth = 52, MaxLength = 3, Padding = new Thickness(5, 0, 5, 0),
+                BorderThickness = new Thickness(0), VerticalContentAlignment = VerticalAlignment.Center,
+                TextAlignment = TextAlignment.Center, Background = Brushes.Transparent };
+            input.SetResourceReference(Control.ForegroundProperty, SystemColors.WindowTextBrushKey);
+            var inputSurface = new Border { Child = input, CornerRadius = new CornerRadius(4, 0, 0, 4) };
+            inputSurface.SetResourceReference(Border.BackgroundProperty, SystemColors.WindowBrushKey);
+            System.Windows.Automation.AutomationProperties.SetName(input, label);
+            int minimum = 1, maximum = 1, committed = 1;
+            bool changed = false;
+            Func<int, int> clamp = value => Math.Max(minimum, Math.Min(maximum, value));
+            Func<int> read = () =>
+            {
+                int value;
+                return Int32.TryParse(input.Text, out value) ? value : committed;
+            };
+            Action<int> apply = value =>
+            {
+                if (iconGrid == null) return;
+                value = clamp(value);
+                input.Text = value.ToString();
+                if (value == committed) return;
+                committed = settings.IconColumns = value;
+                ApplyViewSize();
+                changed = true;
+            };
+            var increase = MenuStepper(1, L10n.T("ui.increase_icon_columns"), () => apply(clamp(read()) + 1));
+            var decrease = MenuStepper(-1, L10n.T("ui.decrease_icon_columns"), () => apply(clamp(read()) - 1));
+            increase.Focusable = decrease.Focusable = false;
+            input.TextChanged += (sender, e) =>
+            {
+                int value = clamp(read());
+                increase.IsEnabled = value < maximum;
+                decrease.IsEnabled = value > minimum;
+            };
+            input.PreviewKeyDown += (sender, e) =>
+            {
+                if (e.Key == Key.Up || e.Key == Key.Down)
+                    apply(clamp(read()) + (e.Key == Key.Up ? 1 : -1));
+                else if (e.Key == Key.Enter) apply(read());
+                else if (e.Key == Key.Escape && input.Text != committed.ToString()) input.Text = committed.ToString();
+                else return;
+                input.SelectAll();
+                e.Handled = true;
+            };
+            input.LostKeyboardFocus += (sender, e) => apply(read());
+            var steppers = new StackPanel();
+            steppers.Children.Add(increase);
+            steppers.Children.Add(decrease);
+            var stepperSeparator = new Border { Child = steppers, BorderThickness = new Thickness(1, 0, 0, 0) };
+            stepperSeparator.SetResourceReference(Border.BorderBrushProperty, SystemColors.ControlDarkBrushKey);
+            var controls = new DockPanel { LastChildFill = true };
+            DockPanel.SetDock(stepperSeparator, Dock.Right);
+            controls.Children.Add(stepperSeparator);
+            controls.Children.Add(inputSurface);
+            var frame = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5),
+                HorizontalAlignment = HorizontalAlignment.Left, Child = controls };
+            frame.SetResourceReference(Border.BorderBrushProperty, SystemColors.ControlDarkBrushKey);
+            var row = new MenuItem { Header = frame, StaysOpenOnClick = true };
+            row.SetResourceReference(StyleProperty, "PanelMenuControl");
+            row.GotKeyboardFocus += (sender, e) =>
+            {
+                if (e.OriginalSource == row && input.Focus()) input.SelectAll();
+            };
+            RoutedEventHandler load = (sender, e) =>
+            {
+                if (iconGrid == null) return;
+                minimum = MinimumIconColumns();
+                maximum = MaximumIconColumns(CurrentWorkArea());
+                committed = clamp(settings.IconColumns);
+                input.Text = committed.ToString();
+                increase.IsEnabled = committed < maximum;
+                decrease.IsEnabled = committed > minimum;
+            };
+            RoutedEventHandler save = (sender, e) =>
+            {
+                apply(read());
+                if (!changed) return;
+                changed = false;
+                Persist();
+            };
+            menu.Opened += load;
+            columns.SubmenuOpened += load;
+            columns.SubmenuClosed += save;
+            menu.Closed += save;
+            columns.Items.Add(row);
+            views.Items.Add(columns);
+            return columns;
+        }
+
         private void AddBackgroundTransparencyControl()
         {
             string label = L10n.T("ui.background_opacity");
@@ -864,12 +962,7 @@ namespace WSLBox
             foreach (int step in new[] { 1, -1 })
             {
                 string hint = L10n.T(step > 0 ? "ui.increase_transparency" : "ui.decrease_transparency");
-                var button = new RepeatButton { Content = step > 0 ? "▴" : "▾", Width = 22, Height = 16,
-                    Padding = new Thickness(0), ToolTip = hint };
-                button.SetResourceReference(StyleProperty, "PanelStepper");
-                System.Windows.Automation.AutomationProperties.SetName(button, hint);
-                button.Click += (sender, e) => slider.Value += step;
-                steppers.Children.Add(button);
+                steppers.Children.Add(MenuStepper(step, hint, () => slider.Value += step));
             }
             controls.Children.Add(stepperFrame);
             var controlItem = new MenuItem { Header = controls, StaysOpenOnClick = true };
@@ -974,9 +1067,17 @@ namespace WSLBox
         private void Persist() { if (closing) return; if (workspace != null) workspace.Save(); else RememberBounds(); }
         private void RememberMovedBox()
         {
-            RememberBounds();
-            if (iconGrid != null && IconWindowSize(normalBounds.Size, CurrentWorkArea()) != normalBounds.Size)
-                ApplyViewSize();
+            Rect work = WorkAreaAt(captionDevice);
+            Rect visible = BoundsIn(this);
+            ScreenEdges contact = settings.SnapToEdges == false ? ScreenEdges.None
+                : WindowGeometry.Contact(visible, work);
+            Size size = new Size(Width, Collapsed ? normalBounds.Height : Height);
+            if (iconGrid != null) size = IconWindowSize(size, work);
+            var desired = new Rect(visible.Location, new Size(size.Width, Collapsed ? visible.Height : size.Height));
+            Rect settled = WindowGeometry.Contain(WindowGeometry.PreserveContact(desired, work, contact), work);
+            normalBounds = new Rect(settled.Location, new Size(settled.Width, Collapsed ? size.Height : settled.Height));
+            StoreNormalBounds();
+            WindowEffects.ApplyBounds(this, settled, true);
             Persist();
         }
         public void RememberBounds() { RememberBoundsCore(false); }
@@ -1225,9 +1326,11 @@ namespace WSLBox
             byte alpha = (byte)Math.Max(1, Math.Round(255 * settings.BackgroundOpacity));
             plate.Background = new SolidColorBrush(Color.FromArgb(alpha, 15, 19, 26));
         }
+
         private void ApplyAppearance()
         {
             ApplyBackgroundOpacity();
+            plate.CornerRadius = new CornerRadius(settings.SquareCorners ? 0 : 10);
             lockButton.FontFamily = new FontFamily("Segoe MDL2 Assets");
             lockButton.FontSize = 16;
             lockButton.Content = settings.Locked ? "\uE72E" : "\uE785";
@@ -1235,9 +1338,26 @@ namespace WSLBox
             collapseButton.Content = Collapsed ? expandIcon : collapseIcon;
             body.Visibility = Collapsed ? Visibility.Collapsed : Visibility.Visible;
             statusRow.Height = new GridLength(Collapsed ? 0 : StatusHeight);
-            grip.Visibility = Collapsed || settings.Locked ? Visibility.Collapsed : Visibility.Visible;
-            ResizeMode = settings.Locked || Collapsed ? ResizeMode.NoResize : ResizeMode.CanResizeWithGrip;
+            ResizeMode = settings.Locked || Collapsed ? ResizeMode.NoResize : ResizeMode.CanResize;
+            UpdateResizeGrips();
             if (Collapsed) status.Visibility = Visibility.Collapsed;
+        }
+
+        private void UpdateResizeGrips()
+        {
+            bool resizable = !closing && !Collapsed && !settings.Locked && !settings.Maximized && WindowState == WindowState.Normal;
+            const ScreenEdges sides = ScreenEdges.Left | ScreenEdges.Right;
+            resizeEdges = resizable ? sides | ScreenEdges.Bottom : ScreenEdges.None;
+            Rect bounds;
+            if (resizable && WindowEffects.TryGetBounds(this, out bounds))
+            {
+                var handle = new WindowInteropHelper(this).Handle;
+                var area = System.Windows.Forms.Screen.FromHandle(handle).WorkingArea;
+                var contact = WindowGeometry.Contact(bounds, new Rect(area.Left, area.Top, area.Width, area.Height));
+                resizeEdges &= ~(contact & sides);
+            }
+            leftGrip.Visibility = WindowEffects.CanResizeCorner(resizeEdges, ScreenEdges.Left) ? Visibility.Visible : Visibility.Collapsed;
+            rightGrip.Visibility = WindowEffects.CanResizeCorner(resizeEdges, ScreenEdges.Right) ? Visibility.Visible : Visibility.Collapsed;
         }
         private void ApplyWindowLayout(Rect? requestedWork)
         {
@@ -1254,7 +1374,11 @@ namespace WSLBox
                     Width = settings.Maximized ? work.Width : settings.EdgeLayout != "" ? edge.Width : normalBounds.Width;
                     Height = 44;
                     if (settings.Maximized) { Left = work.Left; Top = work.Top; }
-                    else if (settings.EdgeLayout != "") { Left = edge.Left; Top = edge.Top; }
+                    else if (settings.EdgeLayout != "")
+                    {
+                        Left = edge.Left; Top = edge.Top;
+                        WindowEffects.ApplyBounds(this, new Rect(edge.Left, edge.Top, edge.Width, Height), true);
+                    }
                 }
                 else if (hoverExpanded && settings.Maximized)
                 {
@@ -1276,6 +1400,7 @@ namespace WSLBox
                     {
                         Rect edge = WindowGeometry.Half(requestedWork ?? CurrentWorkArea(), settings.EdgeLayout == "right");
                         Width = edge.Width; Height = edge.Height; Left = edge.Left; Top = edge.Top;
+                        WindowEffects.ApplyBounds(this, edge, true);
                     }
                 }
             }
@@ -1321,7 +1446,14 @@ namespace WSLBox
                 if (WindowState == WindowState.Maximized) settings.Maximized = true;
                 else RememberBounds();
             }
-            Collapsed = !Collapsed; ++thumbnailGeneration; ApplyWindowLayout(null); Persist();
+            Collapsed = !Collapsed; ++thumbnailGeneration;
+            if (!Collapsed && !settings.Maximized && settings.EdgeLayout == "" && !CurrentWorkArea().Contains(normalBounds))
+            {
+                ApplyViewSize();
+                WindowEffects.ApplyBounds(this, normalBounds, true);
+            }
+            else ApplyWindowLayout(null);
+            Persist();
             if (!Collapsed) QueueThumbnails();
         }
 
@@ -1353,11 +1485,16 @@ namespace WSLBox
             return Math.Max(1, iconGrid.Fit(MinimumBoxWidth - IconWidthOverhead()));
         }
 
+        private int MaximumIconColumns(Rect work)
+        {
+            return Math.Min(512, Math.Max(MinimumIconColumns(), iconGrid.Fit(work.Width - IconWidthOverhead())));
+        }
+
         private Size IconWindowSize(Size fallback, Rect work)
         {
             double horizontal = IconWidthOverhead();
             int minimum = MinimumIconColumns();
-            int maximum = Math.Max(minimum, iconGrid.Fit(work.Width - horizontal));
+            int maximum = MaximumIconColumns(work);
             int columns = Math.Max(minimum, Math.Min(maximum, settings.IconColumns));
             double width = Math.Max(MinimumBoxWidth, Math.Min(work.Width, horizontal + iconGrid.Extent(columns)));
             double vertical = IconHeightOverhead(width);
@@ -1370,11 +1507,13 @@ namespace WSLBox
             return new Size(width, height);
         }
 
-        private void ApplyViewSize()
+        private void ApplyViewSize(bool keepRight = false)
         {
             Rect work = CurrentWorkArea();
+            double right = normalBounds.Right;
             if (iconGrid != null) normalBounds.Size = IconWindowSize(normalBounds.Size, work);
             else normalBounds.Size = new Size(settings.ListWidth, settings.ListHeight);
+            if (keepRight) normalBounds.X = right - normalBounds.Width;
             normalBounds = WindowGeometry.Restore(normalBounds, work, null, 0, 0);
             StoreNormalBounds();
             if (WindowState == WindowState.Minimized || settings.Maximized || settings.EdgeLayout != "") return;
@@ -1385,6 +1524,7 @@ namespace WSLBox
                 Left = normalBounds.Left;
                 Top = normalBounds.Top;
                 ApplyWindowLayout(null);
+                if (keepRight && !Collapsed) WindowEffects.ApplyBounds(this, normalBounds, true);
             }
             finally { applyingBounds = previous; }
         }
@@ -1399,7 +1539,7 @@ namespace WSLBox
             if (current.Height != original.Height)
                 settings.IconRows = Math.Max(1, iconGrid.NearestRows(logical.Height - IconHeightOverhead(fitted.Width)));
             normalBounds = logical;
-            ApplyViewSize();
+            ApplyViewSize(current.Left != original.Left && current.Right == original.Right);
         }
 
         private void FitInitialIconHeight()

@@ -121,6 +121,7 @@ namespace WSLBox
         [DataMember] public bool Maximized;
         [DataMember] public string MaximizeReturnEdge = "";
         [DataMember] public bool? SnapToEdges = true;
+        [DataMember(EmitDefaultValue = false)] public bool SquareCorners;
         [DataMember] public string WindowLayer = "bottom";
         [DataMember] public bool? ShowThumbnails = true;
         [DataMember] public bool ShowHidden;
