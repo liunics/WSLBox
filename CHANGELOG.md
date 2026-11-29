@@ -2,6 +2,12 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md)
 
+## 1.8.0
+
+- Use a square icon grid with adjustable column count and spacing. Drag the box edges to resize in whole cells and save the layout. List view keeps its own dimensions.
+- Choose solid or dashed grid lines. Adjacent files share a border, and empty areas stay clear.
+- Keep operation messages in a dedicated status row at the bottom of each expanded box.
+
 ## 1.7.2
 
 - Fix boxes set to Keep at bottom sometimes appearing above other windows after a monitor is disconnected or reconnected.

@@ -1368,6 +1368,30 @@
     "zh-CN": "图标大小",
     "en-US": "Icon size"
   },
+  "ui.icon_columns": {
+    "zh-CN": "图标列数",
+    "en-US": "Icon columns"
+  },
+  "ui.icon_grid_lines": {
+    "zh-CN": "格子线",
+    "en-US": "Grid lines"
+  },
+  "ui.grid_lines_off": {
+    "zh-CN": "不显示",
+    "en-US": "Off"
+  },
+  "ui.grid_lines_solid": {
+    "zh-CN": "实线",
+    "en-US": "Solid"
+  },
+  "ui.grid_lines_dashed": {
+    "zh-CN": "虚线",
+    "en-US": "Dashed"
+  },
+  "ui.icon_column_count": {
+    "zh-CN": "{0} 列",
+    "en-US": "{0} columns"
+  },
   "ui.icon_spacing": {
     "zh-CN": "图标间距",
     "en-US": "Icon spacing"

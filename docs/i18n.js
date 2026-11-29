@@ -97,8 +97,8 @@ window.WSLBOX_I18N = {
     "zh-CN": "一个文件夹，一个盒子"
   },
   "features.0.body": {
-    "en": "Bind each box to its own folder, with a custom name, opacity and position. Switch between icons and lists, or collapse a box to its header.",
-    "zh-CN": "多个盒子分别绑定目录，自定义名称、透明度和位置。图标与列表自由切换，收起时只留下顶栏。"
+    "en": "Bind each box to a folder with its own name, opacity and position. Set the number of icon columns, adjust the spacing and choose solid or dashed grid lines. Switch to list view or collapse the box to its header.",
+    "zh-CN": "为每个盒子绑定目录，自定义名称、透明度和位置。可设置图标列数、格间距和实线或虚线网格，也可切换到列表视图或将盒子收起到顶栏。"
   },
   "features.0.tag": {
     "en": "A lighter desktop",

@@ -101,6 +101,17 @@ namespace WSLBox
         [DataMember] public string Filter = "all";
         [DataMember] public int IconSize = 42;
         [DataMember] public string IconSpacing = "standard";
+        [DataMember(EmitDefaultValue = false)] public int IconColumns;
+        [DataMember(EmitDefaultValue = false)] public int? IconRows = 0;
+        [DataMember(EmitDefaultValue = false)] public bool ShowIconGridLines;
+        [DataMember(EmitDefaultValue = false)] public bool DashedIconGridLines;
+        internal GridLineStyle IconGridLineStyle
+        {
+            get { return !ShowIconGridLines ? GridLineStyle.Off : DashedIconGridLines ? GridLineStyle.Dashed : GridLineStyle.Solid; }
+            set { ShowIconGridLines = value != GridLineStyle.Off; DashedIconGridLines = value == GridLineStyle.Dashed; }
+        }
+        [DataMember(EmitDefaultValue = false)] public double ListWidth;
+        [DataMember(EmitDefaultValue = false)] public double ListHeight;
         [DataMember] public string SortBy = "name";
         [DataMember] public bool SortDescending;
         [DataMember] public string EdgeLayout = "";
@@ -134,6 +145,8 @@ namespace WSLBox
             if (!ShowThumbnails.HasValue) ShowThumbnails = true;
             if (IconSpacing != "compact" && IconSpacing != "roomy") IconSpacing = "standard";
             if (IconSize != 24 && IconSize != 42 && IconSize != 64) IconSize = 42;
+            IconColumns = Math.Max(0, Math.Min(512, IconColumns));
+            if (IconRows.HasValue) IconRows = Math.Max(0, Math.Min(512, IconRows.Value));
             if (SortBy != "size" && SortBy != "type" && SortBy != "modified") SortBy = "name";
             if (EdgeLayout != "left" && EdgeLayout != "right") EdgeLayout = "";
             if (MaximizeReturnEdge != "left" && MaximizeReturnEdge != "right") MaximizeReturnEdge = "";

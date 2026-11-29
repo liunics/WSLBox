@@ -65,6 +65,11 @@ namespace WSLBox
         private readonly TextBlock status = new TextBlock();
         private readonly ListBox list = new ListBox();
         private readonly WrapPanel filters = new WrapPanel();
+        private readonly DockPanel categoryBar = new DockPanel();
+        private readonly IconGridViewport fileViewport = new IconGridViewport();
+        private IconGrid iconGrid;
+        private const double MinimumBoxWidth = 280, MinimumBoxHeight = 180, HeaderHeight = 34, StatusHeight = 22;
+        private readonly RowDefinition statusRow = new RowDefinition();
         private readonly Button trashTab = new Button();
         private readonly ListBox trashList = new ListBox();
         private readonly TextBlock trashMessage = new TextBlock();
@@ -139,7 +144,7 @@ namespace WSLBox
             Background = Brushes.Transparent; Foreground = Theme.Text;
             FontFamily = new FontFamily("Microsoft YaHei UI"); FontSize = 13;
             ShowInTaskbar = false; Topmost = settings.WindowLayer == "top"; ResizeMode = ResizeMode.CanResizeWithGrip;
-            Resources = Theme.Resources(); MinWidth = 280;
+            Resources = Theme.Resources(); MinWidth = MinimumBoxWidth;
             Width = settings.Bounds.Width; Height = settings.Bounds.Height; Left = settings.Bounds.Left; Top = settings.Bounds.Top;
             // Clamp to the desktop in WPF device-independent coordinates.
             double left = SystemParameters.VirtualScreenLeft, top = SystemParameters.VirtualScreenTop;
@@ -147,6 +152,8 @@ namespace WSLBox
                 || Top + 36 < top || Top > top + SystemParameters.VirtualScreenHeight - 30)
             { Left = left + 40; Top = top + 40; }
             normalBounds = new Rect(Left, Top, Width, Height);
+            if (!(settings.ListWidth >= MinimumBoxWidth) || Double.IsInfinity(settings.ListWidth)) settings.ListWidth = Width;
+            if (!(settings.ListHeight >= MinimumBoxHeight) || Double.IsInfinity(settings.ListHeight)) settings.ListHeight = Height;
             StoreNormalBounds();
 
             var outer = new Grid();
@@ -158,9 +165,10 @@ namespace WSLBox
             var layout = new Grid();
             layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             layout.RowDefinitions.Add(new RowDefinition());
+            layout.RowDefinitions.Add(statusRow);
             plate.Child = layout; outer.Children.Add(plate); Content = outer;
 
-            var header = new Grid { Height = 34, Background = Brushes.Transparent, Margin = new Thickness(0, 0, rightInset, 0) };
+            var header = new Grid { Height = HeaderHeight, Background = Brushes.Transparent, Margin = new Thickness(0, 0, rightInset, 0) };
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             header.ColumnDefinitions.Add(new ColumnDefinition());
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -264,7 +272,7 @@ namespace WSLBox
                 if (moved)
                 {
                     RememberMonitor();
-                    if (target == PointerSnap.None) { RememberBounds(); Persist(); }
+                    if (target == PointerSnap.None) RememberMovedBox();
                     else ApplyPointerSnap(target, WorkAreaAt(captionDevice));
                     if (!busy && !opening) status.Visibility = Visibility.Collapsed;
                 }
@@ -274,13 +282,13 @@ namespace WSLBox
                 bool moved = captionMoving; captionPending = captionMoving = false;
                 captionSnap = PointerSnap.None;
                 ClearSnapPreview();
-                if (moved) { RememberMonitor(); RememberBounds(); Persist(); }
+                if (moved) { RememberMonitor(); RememberMovedBox(); }
             };
             layout.Children.Add(header);
 
             body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             body.RowDefinitions.Add(new RowDefinition());
-            var categoryBar = new DockPanel { Margin = new Thickness(0, 3, rightInset, 7) };
+            categoryBar.Margin = new Thickness(0, 3, rightInset, 7);
             ConfigureCategoryButton(trashTab, "trash", L10n.T("ui.trash_tab"));
             trashTab.Visibility = settings.ShowTrashTab != false ? Visibility.Visible : Visibility.Collapsed;
             trashTab.Click += async (s, e) =>
@@ -322,7 +330,6 @@ namespace WSLBox
                 if (e.VerticalChange != 0 || e.HorizontalChange != 0 || e.ViewportHeightChange != 0 || e.ViewportWidthChange != 0)
                     QueueThumbnails();
             }));
-            list.ItemContainerStyle = (Style)Resources["FileItem"];
             ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
             ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Auto);
             list.Style = (Style)Resources["FileList"];
@@ -391,12 +398,14 @@ namespace WSLBox
                 }
             };
             list.DragLeave += (s, e) => { if (!busy) ClearDropPreview(); };
-            Grid.SetRow(list, 1); body.Children.Add(list);
+            var fileViews = new Grid();
+            fileViewport.Child = fileViews;
+            Grid.SetRow(fileViewport, 1); body.Children.Add(fileViewport);
+            fileViews.Children.Add(list);
             trashList.Background = Brushes.Transparent;
             trashList.Foreground = Theme.Text;
             trashList.BorderThickness = new Thickness(0);
             trashList.Style = (Style)Resources["FileList"];
-            trashList.ItemContainerStyle = (Style)Resources["FileItem"];
             trashList.Visibility = Visibility.Collapsed;
             trashList.SelectionMode = SelectionMode.Extended;
             foreach (ListBox view in new[] { list, trashList })
@@ -430,30 +439,24 @@ namespace WSLBox
             trashList.ContextMenu = trashMenu;
             ScrollViewer.SetHorizontalScrollBarVisibility(trashList, ScrollBarVisibility.Disabled);
             ScrollViewer.SetVerticalScrollBarVisibility(trashList, ScrollBarVisibility.Auto);
-            Grid.SetRow(trashList, 1); body.Children.Add(trashList);
+            fileViews.Children.Add(trashList);
             trashMessage.Foreground = Theme.Muted;
             trashMessage.TextWrapping = TextWrapping.Wrap;
             trashMessage.HorizontalAlignment = HorizontalAlignment.Center;
             trashMessage.VerticalAlignment = VerticalAlignment.Center;
             trashMessage.IsHitTestVisible = false;
             trashMessage.Visibility = Visibility.Collapsed;
-            Grid.SetRow(trashMessage, 1); body.Children.Add(trashMessage);
+            fileViews.Children.Add(trashMessage);
             Grid.SetRow(body, 1); layout.Children.Add(body);
             status.Foreground = Theme.Muted; status.FontSize = 11; status.TextWrapping = TextWrapping.NoWrap;
             status.TextTrimming = TextTrimming.CharacterEllipsis;
-            status.Margin = new Thickness(0); status.Visibility = Visibility.Collapsed;
+            status.Margin = new Thickness(4, 0, rightInset, 0); status.Visibility = Visibility.Collapsed;
             status.Padding = new Thickness(3, 2, 3, 2);
-            status.MaxHeight = 24; status.ClipToBounds = true;
-            // Canvas contributes zero desired size: messages float over the files
-            // without reserving a footer or changing the viewport.
+            status.IsHitTestVisible = false; status.ClipToBounds = true;
             status.Background = Brushes.Transparent;
             status.Foreground = Theme.Text;
-            status.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 3, ShadowDepth = 1, Opacity = 0.7 };
-            status.HorizontalAlignment = HorizontalAlignment.Left;
-            var noticeLayer = new Canvas { IsHitTestVisible = false, ClipToBounds = true };
-            noticeLayer.SizeChanged += (sender, e) => status.MaxWidth = Math.Max(0, noticeLayer.ActualWidth - 24);
-            Canvas.SetLeft(status, 4); Canvas.SetBottom(status, 1); noticeLayer.Children.Add(status);
-            Grid.SetRow(noticeLayer, 1); Panel.SetZIndex(noticeLayer, 10); layout.Children.Add(noticeLayer);
+            status.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetRow(status, 2); layout.Children.Add(status);
             grip.Width = grip.Height = 15; grip.HorizontalAlignment = HorizontalAlignment.Right;
             grip.VerticalAlignment = VerticalAlignment.Bottom; grip.Opacity = 0.4; outer.Children.Add(grip);
             BuildMenus();
@@ -533,9 +536,20 @@ namespace WSLBox
                 if (!original.IsEmpty && WindowEffects.TryGetBounds(this, out current)
                     && current != original && WindowState == WindowState.Normal)
                 {
-                    if (current.Size != original.Size) settings.EdgeLayout = "";
+                    bool resized = current.Size != original.Size;
+                    if (resized) settings.EdgeLayout = "";
                     RememberMonitor();
-                    RememberBounds();
+                    if (resized && iconGrid != null && !Collapsed && !IsShellSized())
+                        FinishIconResize(original, current);
+                    else
+                    {
+                        RememberBounds();
+                        if (resized && iconGrid == null && !Collapsed && !IsShellSized())
+                        {
+                            settings.ListWidth = normalBounds.Width;
+                            settings.ListHeight = normalBounds.Height;
+                        }
+                    }
                     Persist();
                 }
             }
@@ -682,6 +696,44 @@ namespace WSLBox
                 spacing.Items.Add(option);
             }
             views.Items.Add(spacing);
+            var columns = new MenuItem { Header = L10n.T("ui.icon_columns") };
+            menu.Opened += (sender, e) =>
+            {
+                columns.Items.Clear();
+                if (iconGrid == null) return;
+                int first = MinimumIconColumns();
+                int last = Math.Max(first, iconGrid.Fit(CurrentWorkArea().Width - IconWidthOverhead()));
+                int selected = Math.Max(first, Math.Min(last, settings.IconColumns));
+                for (int count = first; count <= last; count++)
+                {
+                    var option = new MenuItem { Header = L10n.F("ui.icon_column_count", count), Tag = count,
+                        IsCheckable = true, IsChecked = count == selected };
+                    option.Click += (s, args) =>
+                    {
+                        settings.IconColumns = (int)((MenuItem)s).Tag;
+                        ApplyViewSize();
+                        Persist();
+                    };
+                    columns.Items.Add(option);
+                }
+            };
+            views.Items.Add(columns);
+            var gridLines = new MenuItem { Header = L10n.T("ui.icon_grid_lines") };
+            foreach (var choice in new[] {
+                Tuple.Create(GridLineStyle.Off, L10n.T("ui.grid_lines_off")),
+                Tuple.Create(GridLineStyle.Solid, L10n.T("ui.grid_lines_solid")),
+                Tuple.Create(GridLineStyle.Dashed, L10n.T("ui.grid_lines_dashed")) })
+            {
+                var option = new MenuItem { Header = choice.Item2, Tag = choice.Item1, IsCheckable = true };
+                option.Click += (sender, e) =>
+                {
+                    settings.IconGridLineStyle = (GridLineStyle)option.Tag;
+                    SetValue(IconGridPanel.LineStyleProperty, settings.IconGridLineStyle);
+                    Persist();
+                };
+                gridLines.Items.Add(option);
+            }
+            views.Items.Add(gridLines);
             menu.Items.Add(views); menu.Items.Add(sorts);
             var thumbs = new MenuItem { Header = L10n.T("ui.show_thumbnails"), IsCheckable = true, IsChecked = settings.ShowThumbnails != false };
             thumbs.Click += async (s, e) => await ToggleThumbnails();
@@ -690,7 +742,9 @@ namespace WSLBox
             views.Items.Add(new Separator()); views.Items.Add(thumbs); views.Items.Add(hidden);
             menu.Opened += (s, e) => {
                 thumbs.IsChecked = settings.ShowThumbnails != false; hidden.IsChecked = settings.ShowHidden;
-                spacing.IsEnabled = settings.ViewMode == "icons";
+                columns.IsEnabled = spacing.IsEnabled = gridLines.IsEnabled = iconGrid != null;
+                foreach (MenuItem option in gridLines.Items)
+                    option.IsChecked = (GridLineStyle)option.Tag == settings.IconGridLineStyle;
                 foreach (MenuItem option in spacing.Items)
                     option.IsChecked = (string)option.Tag == settings.IconSpacing;
                 foreach (MenuItem item in choices)
@@ -918,6 +972,13 @@ namespace WSLBox
         }
         private void NewBox() { if (workspace != null) workspace.CreateBox(this); }
         private void Persist() { if (closing) return; if (workspace != null) workspace.Save(); else RememberBounds(); }
+        private void RememberMovedBox()
+        {
+            RememberBounds();
+            if (iconGrid != null && IconWindowSize(normalBounds.Size, CurrentWorkArea()) != normalBounds.Size)
+                ApplyViewSize();
+            Persist();
+        }
         public void RememberBounds() { RememberBoundsCore(false); }
         private void RememberBoundsCore(bool beforeMaximize)
         {
@@ -994,6 +1055,7 @@ namespace WSLBox
             if (reconnected != null) disconnectedMonitor = null;
             var area = monitor.WorkingArea;
             var work = new Rect(ToDip(new Point(area.Left, area.Top)), ToDip(new Point(area.Right, area.Bottom)));
+            if (iconGrid != null) remembered.Size = IconWindowSize(remembered.Size, work);
             Rect restored = temporaryPlacement ? WindowGeometry.TopCenterInWorkArea(remembered, work)
                 : WindowGeometry.Restore(remembered, work, null, 0, 0);
             var expected = new Rect(restored.Left, restored.Top, restored.Width, Collapsed ? 44 : restored.Height);
@@ -1067,7 +1129,9 @@ namespace WSLBox
         }
         private void RestoreBoundsAt(Point? pointer, Rect work, bool keepCollapsed, bool unlock = false)
         {
-            Rect restore = WindowGeometry.Restore(normalBounds, work, pointer, captionRatio, captionOffset);
+            Rect remembered = normalBounds;
+            if (iconGrid != null) remembered.Size = IconWindowSize(remembered.Size, work);
+            Rect restore = WindowGeometry.Restore(remembered, work, pointer, captionRatio, captionOffset);
             bool previous = applyingBounds; applyingBounds = true;
             try
             {
@@ -1170,6 +1234,7 @@ namespace WSLBox
             lockButton.ToolTip = settings.Locked ? L10n.T("ui.locked_click_to_unlock_position_and_size") : L10n.T("ui.lock_position_and_size");
             collapseButton.Content = Collapsed ? expandIcon : collapseIcon;
             body.Visibility = Collapsed ? Visibility.Collapsed : Visibility.Visible;
+            statusRow.Height = new GridLength(Collapsed ? 0 : StatusHeight);
             grip.Visibility = Collapsed || settings.Locked ? Visibility.Collapsed : Visibility.Visible;
             ResizeMode = settings.Locked || Collapsed ? ResizeMode.NoResize : ResizeMode.CanResizeWithGrip;
             if (Collapsed) status.Visibility = Visibility.Collapsed;
@@ -1259,38 +1324,137 @@ namespace WSLBox
             Collapsed = !Collapsed; ++thumbnailGeneration; ApplyWindowLayout(null); Persist();
             if (!Collapsed) QueueThumbnails();
         }
+
+        private Thickness IconListPadding()
+        {
+            double left = plate.BorderThickness.Left + plate.Padding.Left;
+            double right = plate.BorderThickness.Right + plate.Padding.Right + Theme.FileScrollbarWidth;
+            return new Thickness(Math.Max(0, right - left), 0, Math.Max(0, left - right), 0);
+        }
+
+        private double IconWidthOverhead()
+        {
+            Thickness padding = IconListPadding();
+            return plate.BorderThickness.Left + plate.BorderThickness.Right + plate.Padding.Left
+                + plate.Padding.Right + Theme.FileScrollbarWidth + padding.Left + padding.Right;
+        }
+
+        private double IconHeightOverhead(double width)
+        {
+            double categoryWidth = Math.Max(0, width - plate.BorderThickness.Left - plate.BorderThickness.Right
+                - plate.Padding.Left - plate.Padding.Right);
+            categoryBar.Measure(new Size(categoryWidth, Double.PositiveInfinity));
+            return plate.BorderThickness.Top + plate.BorderThickness.Bottom + plate.Padding.Top + plate.Padding.Bottom
+                + HeaderHeight + Math.Max(40, categoryBar.DesiredSize.Height) + StatusHeight;
+        }
+
+        private int MinimumIconColumns()
+        {
+            return Math.Max(1, iconGrid.Fit(MinimumBoxWidth - IconWidthOverhead()));
+        }
+
+        private Size IconWindowSize(Size fallback, Rect work)
+        {
+            double horizontal = IconWidthOverhead();
+            int minimum = MinimumIconColumns();
+            int maximum = Math.Max(minimum, iconGrid.Fit(work.Width - horizontal));
+            int columns = Math.Max(minimum, Math.Min(maximum, settings.IconColumns));
+            double width = Math.Max(MinimumBoxWidth, Math.Min(work.Width, horizontal + iconGrid.Extent(columns)));
+            double vertical = IconHeightOverhead(width);
+            int minRows = Math.Max(1, iconGrid.CoverRows(MinimumBoxHeight - vertical));
+            int maxRows = Math.Max(minRows, iconGrid.FitRows(work.Height - vertical));
+            int desired = settings.IconRows.GetValueOrDefault();
+            if (desired == 0) desired = iconGrid.NearestRows(fallback.Height - vertical);
+            int rows = Math.Max(minRows, Math.Min(maxRows, desired));
+            double height = Math.Min(Math.Max(MinimumBoxHeight, work.Height), vertical + iconGrid.Offset(rows));
+            return new Size(width, height);
+        }
+
+        private void ApplyViewSize()
+        {
+            Rect work = CurrentWorkArea();
+            if (iconGrid != null) normalBounds.Size = IconWindowSize(normalBounds.Size, work);
+            else normalBounds.Size = new Size(settings.ListWidth, settings.ListHeight);
+            normalBounds = WindowGeometry.Restore(normalBounds, work, null, 0, 0);
+            StoreNormalBounds();
+            if (WindowState == WindowState.Minimized || settings.Maximized || settings.EdgeLayout != "") return;
+            bool previous = applyingBounds;
+            applyingBounds = true;
+            try
+            {
+                Left = normalBounds.Left;
+                Top = normalBounds.Top;
+                ApplyWindowLayout(null);
+            }
+            finally { applyingBounds = previous; }
+        }
+
+        private void FinishIconResize(Rect original, Rect current)
+        {
+            Rect logical = new Rect(ToDip(current.TopLeft), ToDip(current.BottomRight));
+            Rect work = CurrentWorkArea();
+            if (current.Width != original.Width)
+                settings.IconColumns = Math.Max(MinimumIconColumns(), iconGrid.Fit(logical.Width - IconWidthOverhead()));
+            Size fitted = IconWindowSize(logical.Size, work);
+            if (current.Height != original.Height)
+                settings.IconRows = Math.Max(1, iconGrid.NearestRows(logical.Height - IconHeightOverhead(fitted.Width)));
+            normalBounds = logical;
+            ApplyViewSize();
+        }
+
+        private void FitInitialIconHeight()
+        {
+            if (iconGrid == null || settings.IconRows != 0 || listedEntries == null) return;
+            Rect work = CurrentWorkArea();
+            double width = IconWindowSize(normalBounds.Size, work).Width;
+            int columns = Math.Max(1, iconGrid.Fit(width - IconWidthOverhead()));
+            double chrome = IconHeightOverhead(width);
+            int rows = (int)Math.Ceiling(list.Items.Count / (double)columns);
+            settings.IconRows = Math.Max(1, Math.Min(rows, iconGrid.FitRows(work.Height - chrome)));
+            ApplyViewSize();
+            Persist();
+        }
+
         private void SetView(string mode, bool save = true)
         {
             if (renameEditor != null) renameEditor.Cancel();
+            string previousMode = settings.ViewMode;
             settings.ViewMode = mode == "list" ? "list" : "icons";
             bool icons = settings.ViewMode == "icons";
             viewButton.Content = Theme.HeaderIcon(icons ? "list" : "grid");
             viewButton.ToolTip = icons ? L10n.T("ui.switch_to_list") : L10n.T("ui.switch_to_icons");
-            list.ItemsPanel = (ItemsPanelTemplate)XamlReader.Parse(icons
-                ? "<ItemsPanelTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><WrapPanel/></ItemsPanelTemplate>"
-                : "<ItemsPanelTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><VirtualizingStackPanel/></ItemsPanelTemplate>");
-            VirtualizingStackPanel.SetIsVirtualizing(list, true);
-            VirtualizingStackPanel.SetVirtualizationMode(list, VirtualizationMode.Recycling);
             int iconSize = settings.IconSize;
-            int itemWidth = Math.Max(74, iconSize + 44);
-            int itemHeight = iconSize + 52;
-            string iconMargin = "0,5,0,6";
-            if (settings.IconSpacing == "compact")
+            iconGrid = icons ? new IconGrid(iconSize, settings.IconSpacing) : null;
+            SetValue(IconGridPanel.LineStyleProperty, settings.IconGridLineStyle);
+            fileViewport.SetGrid(iconGrid);
+            var panel = new FrameworkElementFactory(icons ? typeof(IconGridPanel) : typeof(VirtualizingStackPanel));
+            Style itemStyle = (Style)Resources["FileItem"];
+            if (icons)
             {
-                itemWidth -= 12;
-                itemHeight -= 9;
-                iconMargin = "0,3,0,3";
+                panel.SetValue(IconGridPanel.GridProperty, iconGrid);
+                itemStyle = new Style(typeof(ListBoxItem), itemStyle);
+                itemStyle.Setters.Add(new Setter(MarginProperty, new Thickness(0)));
+                if (settings.IconColumns == 0)
+                    settings.IconColumns = Math.Max(MinimumIconColumns(), iconGrid.Nearest(normalBounds.Width - IconWidthOverhead()));
+                if (!settings.IconRows.HasValue)
+                    settings.IconRows = previousMode == "list" ? 0
+                        : Math.Max(1, iconGrid.NearestRows(normalBounds.Height - IconHeightOverhead(normalBounds.Width)));
             }
-            else if (settings.IconSpacing == "roomy")
-            {
-                itemWidth += 16;
-                itemHeight += 12;
-            }
-            list.ItemTemplate = (DataTemplate)XamlReader.Parse(icons
-                ? "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><StackPanel Width='" + itemWidth + "' Height='" + itemHeight + "' ToolTip='{Binding Path}'><Image Source='{Binding Icon}' Width='" + iconSize + "' Height='" + iconSize + "' Margin='" + iconMargin + "'/><TextBlock Name='FileName' Text='{Binding Label}' TextAlignment='Center' TextWrapping='Wrap' TextTrimming='CharacterEllipsis' MaxHeight='36' FontSize='12'/></StackPanel></DataTemplate>"
+            var itemsPanel = new ItemsPanelTemplate(panel);
+            var itemTemplate = (DataTemplate)XamlReader.Parse(icons
+                ? "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><StackPanel VerticalAlignment='Center' ToolTip='{Binding Path}'><Image Source='{Binding Icon}' Width='" + iconSize + "' Height='" + iconSize + "' Margin='0,0,0,4'/><TextBlock Name='FileName' Text='{Binding Label}' TextAlignment='Center' TextWrapping='Wrap' TextTrimming='CharacterEllipsis' LineHeight='15' LineStackingStrategy='BlockLineHeight' Height='30' FontSize='12'/></StackPanel></DataTemplate>"
                 : @"<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><DockPanel Height='29' ToolTip='{Binding Path}'><Image Source='{Binding Icon}' Width='20' Height='20' Margin='3,0,9,0' DockPanel.Dock='Left'/><TextBlock Name='FileName' Text='{Binding Label}' VerticalAlignment='Center' TextTrimming='CharacterEllipsis' Margin='0,0,10,0'/></DockPanel></DataTemplate>");
-            trashList.ItemsPanel = list.ItemsPanel;
-            trashList.ItemTemplate = list.ItemTemplate;
+            foreach (ListBox view in new[] { list, trashList })
+            {
+                view.ItemsPanel = itemsPanel;
+                view.ItemTemplate = itemTemplate;
+                view.ItemContainerStyle = itemStyle;
+                view.Padding = icons ? IconListPadding() : new Thickness(0);
+                VirtualizingStackPanel.SetIsVirtualizing(view, !icons);
+                VirtualizingStackPanel.SetVirtualizationMode(view, VirtualizationMode.Recycling);
+            }
+            if (icons || previousMode != settings.ViewMode) ApplyViewSize();
+            FitInitialIconHeight();
             QueueThumbnails();
             if (save) Persist();
         }
@@ -1512,6 +1676,7 @@ namespace WSLBox
                 models = UpdateModels(entries, reply.Icons, models);
                 listedEntries = entries; ApplyFilter();
             }
+            FitInitialIconHeight();
             if (settings.ShowThumbnails != false) QueueThumbnails();
             UpdateTitle();
         }

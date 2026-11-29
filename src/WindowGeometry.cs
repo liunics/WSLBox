@@ -1,5 +1,7 @@
 using System;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using System.Runtime.Serialization;
 
 namespace WSLBox
@@ -18,6 +20,138 @@ namespace WSLBox
         { return new SavedWindowBounds { Left = value.Left, Top = value.Top, Width = value.Width, Height = value.Height }; }
     }
     internal enum PointerSnap { None, Maximize, Left, Right }
+    internal enum GridLineStyle { Off, Solid, Dashed }
+
+    internal sealed class IconGrid
+    {
+        public readonly double Cell, Gap;
+        private double Step { get { return Cell + Gap; } }
+
+        public IconGrid(int iconSize, string spacing)
+        {
+            Cell = Math.Max(74, iconSize + 44);
+            Gap = spacing == "compact" ? 2 : spacing == "roomy" ? 16 : 8;
+        }
+
+        public double Extent(int count) { return count == 0 ? 0 : count * Step - Gap; }
+        // A native window can round a WPF dimension to the nearest device pixel.
+        public int Fit(double extent) { return Math.Max(0, (int)Math.Floor((extent + Gap + 0.5) / Step)); }
+        public int Nearest(double extent) { return (int)Math.Round((extent + Gap) / Step, MidpointRounding.AwayFromZero); }
+        public double Offset(int index) { return index * Step; }
+        public int FitRows(double height) { return Math.Max(0, (int)Math.Floor((height + 0.5) / Step)); }
+        public int NearestRows(double height) { return (int)Math.Round(height / Step, MidpointRounding.AwayFromZero); }
+        public int CoverRows(double height) { return (int)Math.Ceiling(height / Step); }
+    }
+
+    internal sealed class IconGridPanel : Panel
+    {
+        internal static readonly DependencyProperty LineStyleProperty = DependencyProperty.RegisterAttached(
+            "LineStyle", typeof(GridLineStyle), typeof(IconGridPanel),
+            new FrameworkPropertyMetadata(GridLineStyle.Off, FrameworkPropertyMetadataOptions.Inherits | FrameworkPropertyMetadataOptions.AffectsRender));
+
+        internal static readonly DependencyProperty GridProperty = DependencyProperty.Register(
+            "Grid", typeof(IconGrid), typeof(IconGridPanel),
+            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsMeasure));
+
+        private IconGrid Grid { get { return (IconGrid)GetValue(GridProperty); } }
+        private int Columns(double width)
+        {
+            return Double.IsPositiveInfinity(width) ? Math.Max(1, InternalChildren.Count) : Math.Max(1, Grid.Fit(width));
+        }
+
+        protected override Size MeasureOverride(Size available)
+        {
+            int columns = Columns(available.Width);
+            var cell = new Size(Grid.Cell, Grid.Cell);
+            foreach (UIElement child in InternalChildren) child.Measure(cell);
+            int rows = (InternalChildren.Count + columns - 1) / columns;
+            return new Size(Grid.Extent(Math.Min(columns, InternalChildren.Count)), Grid.Offset(rows));
+        }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            int columns = Columns(size.Width);
+            double inset = GridInset(size.Width, columns);
+            for (int i = 0; i < InternalChildren.Count; i++)
+                InternalChildren[i].Arrange(new Rect(inset + Grid.Offset(i % columns), Grid.Offset(i / columns) + Grid.Gap / 2, Grid.Cell, Grid.Cell));
+            return size;
+        }
+
+        protected override void OnVisualChildrenChanged(DependencyObject visualAdded, DependencyObject visualRemoved)
+        {
+            base.OnVisualChildrenChanged(visualAdded, visualRemoved);
+            if ((GridLineStyle)GetValue(LineStyleProperty) != GridLineStyle.Off) InvalidateVisual();
+        }
+
+        private double GridInset(double width, int columns)
+        {
+            return Math.Max(0, (width - Grid.Extent(columns)) / 2);
+        }
+
+        protected override void OnRender(DrawingContext drawing)
+        {
+            base.OnRender(drawing);
+            var style = (GridLineStyle)GetValue(LineStyleProperty);
+            int count = InternalChildren.Count;
+            if (style == GridLineStyle.Off || count == 0) return;
+            int columns = Columns(RenderSize.Width);
+            int rows = (count - 1) / columns + 1;
+            int lastRowColumns = (count - 1) % columns + 1;
+            int widestRow = rows == 1 ? lastRowColumns : columns;
+            double left = GridInset(RenderSize.Width, columns);
+            Func<int, double> xAt = edge => edge == 0 ? left + .5 : edge == columns
+                ? left + Grid.Extent(columns) - .5 : left + Grid.Offset(edge) - Grid.Gap / 2 + .5;
+            // The bottom stroke lies inside the last complete row at a scroll boundary.
+            Func<int, double> yAt = edge => edge == 0 ? .5 : Grid.Offset(edge) - .5;
+            var lines = new StreamGeometry();
+            using (StreamGeometryContext path = lines.Open())
+            {
+                for (int column = 0; column <= widestRow; column++)
+                {
+                    double x = xAt(column);
+                    path.BeginFigure(new Point(x, yAt(0)), false, false);
+                    path.LineTo(new Point(x, yAt(column <= lastRowColumns ? rows : rows - 1)), true, false);
+                }
+                for (int row = 0; row <= rows; row++)
+                {
+                    double y = yAt(row);
+                    path.BeginFigure(new Point(xAt(0), y), false, false);
+                    path.LineTo(new Point(xAt(row == rows ? lastRowColumns : widestRow), y), true, false);
+                }
+            }
+            lines.Freeze();
+            var pen = new Pen(new SolidColorBrush(Color.FromArgb(64, 200, 214, 233)), 1)
+                { DashStyle = style == GridLineStyle.Dashed ? DashStyles.Dash : DashStyles.Solid };
+            pen.Freeze();
+            drawing.DrawGeometry(null, pen, lines);
+        }
+    }
+
+    internal sealed class IconGridViewport : Decorator
+    {
+        private IconGrid grid;
+
+        internal void SetGrid(IconGrid value) { grid = value; InvalidateMeasure(); }
+
+        private double WholeRows(double height)
+        {
+            if (grid == null || Double.IsPositiveInfinity(height)) return height;
+            int rows = grid.FitRows(height);
+            return rows == 0 ? height : Math.Min(height, grid.Offset(rows));
+        }
+
+        protected override Size MeasureOverride(Size available)
+        {
+            return base.MeasureOverride(new Size(available.Width, WholeRows(available.Height)));
+        }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            if (Child != null) Child.Arrange(new Rect(0, 0, size.Width, WholeRows(size.Height)));
+            return size;
+        }
+    }
+
     internal static class WindowGeometry
     {
         // All inputs are WPF device-independent coordinates. During a drag the
