@@ -16,6 +16,21 @@ namespace WSLBox
         public static readonly Brush Muted = new SolidColorBrush(Color.FromRgb(171, 184, 201));
         public static Brush PanelMuted { get { return SystemColors.GrayTextBrush; } }
         public static readonly Brush PanelError = Brushes.Firebrick;
+        public static readonly ImageSource LinuxIcon = CreateLinuxIcon();
+
+        private static ImageSource CreateLinuxIcon()
+        {
+            var art = new DrawingGroup();
+            using (DrawingContext context = art.Open())
+            {
+                context.DrawRectangle(Brushes.Transparent, null, new Rect(17, 12, 12, 12));
+                IconArtwork.DrawLinux(context);
+            }
+            art.Freeze();
+            var icon = new DrawingImage(art);
+            icon.Freeze();
+            return icon;
+        }
 
         public static void ApplyPanelTheme(Window window)
         {
@@ -94,13 +109,22 @@ namespace WSLBox
         public static ResourceDictionary Resources()
         {
             var resources = (ResourceDictionary)XamlReader.Parse(@"<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
+<SolidColorBrush x:Key='HeaderHoverBrush' Color='#28FFFFFF'/>
+<Style x:Key='HeaderCaption' TargetType='Border'>
+ <Setter Property='Background' Value='Transparent'/>
+ <Setter Property='CornerRadius' Value='5'/>
+ <Setter Property='Cursor' Value='Hand'/>
+ <Style.Triggers><Trigger Property='IsMouseOver' Value='True'>
+  <Setter Property='Background' Value='{DynamicResource HeaderHoverBrush}'/>
+ </Trigger></Style.Triggers>
+</Style>
 <Style x:Key='HeaderButton' TargetType='Button'>
  <Setter Property='Foreground' Value='#EEEFF3'/><Setter Property='Background' Value='Transparent'/>
  <Setter Property='BorderThickness' Value='0'/><Setter Property='Width' Value='28'/><Setter Property='Height' Value='28'/>
  <Setter Property='FontSize' Value='18'/><Setter Property='Cursor' Value='Hand'/>
  <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
   <Border x:Name='plate' Background='{TemplateBinding Background}' CornerRadius='5' Padding='{TemplateBinding Padding}'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
-  <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='plate' Property='Background' Value='#28FFFFFF'/></Trigger>
+  <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='plate' Property='Background' Value='{DynamicResource HeaderHoverBrush}'/></Trigger>
    <Trigger Property='IsPressed' Value='True'><Setter TargetName='plate' Property='Background' Value='#42FFFFFF'/></Trigger>
    <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.35'/></Trigger></ControlTemplate.Triggers>
  </ControlTemplate></Setter.Value></Setter>

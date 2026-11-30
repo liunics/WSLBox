@@ -10,7 +10,7 @@ WSLBox displays WSL2 folders in transparent Windows desktop boxes. Browse Linux 
 
 ## Download and run
 
-Download **[WSLBox-v1.8.1.exe](https://github.com/liunics/WSLBox/releases/latest)** and double-click to run it.
+Download **[WSLBox-v1.8.2.exe](https://github.com/liunics/WSLBox/releases/latest)** and double-click to run it.
 
 Open **Folder settings**, choose a WSL distribution and the folder to display, and give the box a name. You can also choose or paste a Windows folder path if the selected distribution can access it.
 
@@ -68,7 +68,7 @@ Open **About** to check for updates manually or enable automatic checks at start
 |---|---|
 | Open a file / enter a directory | Double-click or Enter |
 | Open the current directory in Windows Explorer | Double-click empty space inside a box |
-| Copy the current Linux directory path | Header copy button |
+| Copy the current Linux directory path | Click the box title |
 | Return to the configured folder | Alt+Home |
 | Back / forward | Mouse side buttons or Alt+Left / Right |
 | Refresh | F5 or Ctrl+R |
@@ -105,7 +105,7 @@ If an application cannot start, open **Windows PowerShell** in the folder contai
 
 ```powershell
 $report = Join-Path $env:TEMP "wslbox-check.json"
-Start-Process ".\WSLBox-v1.8.1.exe" -ArgumentList @("--diagnose", "`"$report`"") -Wait
+Start-Process ".\WSLBox-v1.8.2.exe" -ArgumentList @("--diagnose", "`"$report`"") -Wait
 (Get-Content $report -Raw | ConvertFrom-Json).Checks | Format-Table Name, Ok, Required, Details -Wrap
 ```
 

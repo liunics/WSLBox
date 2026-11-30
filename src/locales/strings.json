@@ -452,8 +452,8 @@
     "en-US": "File type: "
   },
   "ui.copy_current_folder_s_linux_path": {
-    "zh-CN": "复制当前文件夹的 Linux 路径",
-    "en-US": "Copy current folder’s Linux path"
+    "zh-CN": "单击标题可复制当前文件夹的 Linux 路径",
+    "en-US": "Click the title to copy the current folder’s Linux path"
   },
   "ui.linux_path_copied": {
     "zh-CN": "已复制 Linux 路径。",
@@ -520,6 +520,7 @@
     "en-US": "Trash is empty"
   },
   "ui.show_trash_tab": {"zh-CN": "显示回收站标签", "en-US": "Show Trash tab"},
+  "ui.show_distribution_icon": {"zh-CN": "显示发行版图标", "en-US": "Show distribution icon"},
   "ui.trash_restore_all": {"zh-CN": "全部还原", "en-US": "Restore all"},
   "ui.trash_purge_all": {"zh-CN": "清空回收站", "en-US": "Empty Trash"},
   "ui.trash_confirm_purge_all": {"zh-CN": "永久删除回收站中的全部 {0} 项？此操作无法撤销。", "en-US": "Permanently delete all {0} item(s) from Trash? This cannot be undone."},

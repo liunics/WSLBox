@@ -1,18 +1,125 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
 namespace WSLBox
 {
     internal static class WslSetup
     {
+        private static readonly Dictionary<string, Task<ImageSource>> icons =
+            new Dictionary<string, Task<ImageSource>>(StringComparer.OrdinalIgnoreCase);
+
+        internal static Task<ImageSource> DistributionIcon(string distro, string icon)
+        {
+            if (String.IsNullOrEmpty(distro)) return Task.FromResult<ImageSource>(null);
+            lock (icons)
+            {
+                Task<ImageSource> load;
+                if (!icons.TryGetValue(distro, out load))
+                {
+                    load = Task.Run(() => LoadDistributionIcon(distro, icon));
+                    icons.Add(distro, load);
+                }
+                return load;
+            }
+        }
+
+        private static ImageSource LoadDistributionIcon(string distro, string icon)
+        {
+            if (!String.IsNullOrEmpty(icon))
+            {
+                try
+                {
+                    using (var stream = File.OpenRead(Paths.Unc(distro, icon)))
+                    {
+                        if (stream.Length <= 10 * 1024 * 1024)
+                        {
+                            var decoder = new IconBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                            BitmapFrame image = decoder.Frames.OrderByDescending(frame => frame.PixelWidth).FirstOrDefault();
+                            if (image != null) { image.Freeze(); return image; }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (!(ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException
+                        || ex is FormatException || ex is NotSupportedException)) throw;
+                }
+            }
+            try
+            {
+                string family = PackageFamily(distro);
+                string appId = String.IsNullOrEmpty(family) ? null : InstalledAppId(family);
+                return appId == null ? null : ShellTransfer.AppIcon(appId);
+            }
+            catch (Exception ex)
+            {
+                if (!(ex is COMException || ex is TargetInvocationException || ex is UnauthorizedAccessException
+                    || ex is System.Security.SecurityException || ex is InvalidCastException || ex is MissingMemberException)) throw;
+                return null;
+            }
+        }
+
+        private static string PackageFamily(string distro)
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Lxss"))
+            {
+                if (key == null) return null;
+                foreach (string name in key.GetSubKeyNames())
+                    using (var registration = key.OpenSubKey(name))
+                    {
+                        if (registration != null && String.Equals(registration.GetValue("DistributionName") as string, distro,
+                            StringComparison.OrdinalIgnoreCase))
+                            return registration.GetValue("PackageFamilyName") as string;
+                    }
+                return null;
+            }
+        }
+
+        private static string InstalledAppId(string family)
+        {
+            Type shellType = Type.GetTypeFromProgID("Shell.Application");
+            if (shellType == null) return null;
+            object shell = null, folder = null, items = null;
+            try
+            {
+                shell = Activator.CreateInstance(shellType);
+                folder = shellType.InvokeMember("NameSpace", BindingFlags.InvokeMethod, null, shell, new object[] { "shell:AppsFolder" });
+                if (folder == null) return null;
+                items = folder.GetType().InvokeMember("Items", BindingFlags.InvokeMethod, null, folder, null);
+                var applications = items as IEnumerable;
+                if (applications == null) return null;
+                foreach (object item in applications)
+                {
+                    if (item == null) continue;
+                    try
+                    {
+                        string path = item.GetType().InvokeMember("Path", BindingFlags.GetProperty, null, item, null) as string;
+                        if (path != null && path.StartsWith(family + "!", StringComparison.OrdinalIgnoreCase)) return path;
+                    }
+                    finally { if (Marshal.IsComObject(item)) Marshal.ReleaseComObject(item); }
+                }
+                return null;
+            }
+            finally
+            {
+                foreach (object value in new[] { items, folder, shell })
+                    if (value != null && Marshal.IsComObject(value)) Marshal.ReleaseComObject(value);
+            }
+        }
+
         public static Task<string[]> Distributions()
         {
             return Task.Run(() => {

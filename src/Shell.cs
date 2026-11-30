@@ -4,6 +4,10 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace WSLBox
 {
@@ -44,8 +48,36 @@ namespace WSLBox
         void GetAnyOperationsAborted([MarshalAs(UnmanagedType.Bool)] out bool aborted);
     }
 
+    [ComImport, Guid("BCC18B79-BA16-442F-80C4-8A59C30C463B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IShellItemImageFactory
+    {
+        void GetImage(System.Drawing.Size size, uint flags, out IntPtr bitmap);
+    }
+
     public static class ShellTransfer
     {
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr handle);
+
+        internal static ImageSource AppIcon(string appId)
+        {
+            IShellItem item = CreateItem(@"shell:AppsFolder\" + appId);
+            try
+            {
+                IntPtr bitmap;
+                ((IShellItemImageFactory)item).GetImage(new System.Drawing.Size(32, 32), 0x4, out bitmap); // SIIGBF_ICONONLY
+                if (bitmap == IntPtr.Zero) return null;
+                try
+                {
+                    BitmapSource image = Imaging.CreateBitmapSourceFromHBitmap(bitmap, IntPtr.Zero, Int32Rect.Empty,
+                        BitmapSizeOptions.FromEmptyOptions());
+                    image.Freeze();
+                    return image;
+                }
+                finally { DeleteObject(bitmap); }
+            }
+            finally { Marshal.ReleaseComObject(item); }
+        }
         [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
         private static extern void SHCreateItemFromParsingName(string path, IntPtr context, ref Guid iid,
             [MarshalAs(UnmanagedType.Interface)] out IShellItem item);

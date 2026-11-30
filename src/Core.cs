@@ -50,6 +50,7 @@ namespace WSLBox
     public sealed class Reply
     {
         [DataMember] public string Distro;
+        [DataMember(EmitDefaultValue = false)] public string DistributionIcon;
         [DataMember] public string Home;
         [DataMember(EmitDefaultValue = false)] public string User;
         [DataMember] public string[] Users;
@@ -97,6 +98,7 @@ namespace WSLBox
         [DataMember(EmitDefaultValue = false)] public SavedWindowBounds Bounds;
         [DataMember] public string Id = Guid.NewGuid().ToString("N");
         [DataMember] public string Title = "";
+        [DataMember(EmitDefaultValue = false)] public bool ShowDistributionIcon;
         [DataMember] public string ViewMode = "icons";
         [DataMember] public string Filter = "all";
         [DataMember] public int IconSize = 42;

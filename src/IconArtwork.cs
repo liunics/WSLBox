@@ -16,6 +16,11 @@ namespace WSLBox
             context.DrawRoundedRectangle(new SolidColorBrush((Color)ColorConverter.ConvertFromString("#168de2")), null, new Rect(6,18.85,3.3,3.3), .15, .15);
             context.DrawRoundedRectangle(new SolidColorBrush((Color)ColorConverter.ConvertFromString("#168de2")), null, new Rect(10,18.85,3.3,3.3), .15, .15);
             context.DrawGeometry(null, new Pen(new SolidColorBrush((Color)ColorConverter.ConvertFromString("#536b7b")),.6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, Geometry.Parse("M14.5 18.5 H18.5 M17.15 17.15 L18.5 18.5 17.15 19.85"));
+            DrawLinux(context);
+        }
+
+        internal static void DrawLinux(DrawingContext context)
+        {
             context.DrawGeometry(new SolidColorBrush((Color)ColorConverter.ConvertFromString("#222831")), null, Geometry.Parse("M21.220628 16.295 C21.031628 15.287 21.346628 13.901 22.795628 13.901 C24.307628 13.901 24.559628 15.224 24.370628 16.358 C25.063628 17.681 26.008628 19.697 25.252628 21.65 C24.811628 22.784 20.842628 22.784 20.275628 21.65 C19.582628 20.327 20.653628 17.555 21.220628 16.295 Z"));
             context.DrawGeometry(null, new Pen(new SolidColorBrush((Color)ColorConverter.ConvertFromString("#222831")),0.756) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Geometry.Parse("M20.968628 18.815 Q19.834628 20.012 20.023628 21.209 M24.874628 18.626 Q25.945628 19.571 25.630628 21.02"));
             context.DrawEllipse(new SolidColorBrush((Color)ColorConverter.ConvertFromString("#fffdf5")), null, new Point(22.795628,19.508), 1.953, 2.709);

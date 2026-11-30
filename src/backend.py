@@ -1060,6 +1060,31 @@ def diagnose_environment():
             "Home": os.path.expanduser("~"), "Checks": checks}
 
 
+def distribution_icon():
+    from configparser import ConfigParser, Error
+    try:
+        config = ConfigParser(interpolation=None)
+        config.read("/etc/wsl-distribution.conf", encoding="utf-8")
+        icon = config.get("shortcut", "icon", fallback="")
+        if os.path.isabs(icon) and icon.lower().endswith(".ico") and os.path.isfile(icon):
+            return icon
+    except (OSError, UnicodeError, Error):
+        pass
+    try:
+        with open("/etc/os-release", encoding="utf-8") as release:
+            for line in release:
+                if line.startswith("ID="):
+                    distro = line[3:].strip().strip("\"'").lower()
+                    if re.fullmatch(r"[a-z0-9][a-z0-9._-]*", distro):
+                        icon = os.path.join("/usr/share/wsl", distro + ".ico")
+                        if os.path.isfile(icon):
+                            return icon
+                    break
+    except (OSError, UnicodeError):
+        pass
+    return None
+
+
 def main(argv, show_hidden=False):
     command = argv[0] if argv else "info"
     if command == "doctor":
@@ -1093,7 +1118,7 @@ def main(argv, show_hidden=False):
         return folder_location(path)
     if command == "info":
         import pwd
-        return {"Distro": os.environ.get("WSL_DISTRO_NAME", ""),
+        return {"Distro": os.environ.get("WSL_DISTRO_NAME", ""), "DistributionIcon": distribution_icon(),
                 "Home": os.path.expanduser("~"), "User": pwd.getpwuid(os.geteuid()).pw_name}
     if command in ("folder-info", "windows-folder-info") and len(argv) == 2:
         path = windows_folder(argv[1]) if command == "windows-folder-info" else folder_path(argv[1])

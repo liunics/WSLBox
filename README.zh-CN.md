@@ -10,7 +10,7 @@ WSLBox 是专为 WSL2 文件夹设计的 Windows 桌面盒子。在透明盒子�
 
 ## 下载与运行
 
-下载 **[WSLBox-v1.8.1.exe](https://github.com/liunics/WSLBox/releases/latest)**，双击运行。
+下载 **[WSLBox-v1.8.2.exe](https://github.com/liunics/WSLBox/releases/latest)**，双击运行。
 
 打开“文件夹设置”，选择 WSL 发行版和要展示的文件夹，并为盒子设置名称。也可以直接选择或粘贴所选发行版可访问的 Windows 文件夹路径。
 
@@ -68,7 +68,7 @@ sudo apt install python3 python3-gi gir1.2-gtk-3.0 dbus libglib2.0-bin libgdk-pi
 |---|---|
 | 打开文件或进入目录 | 双击或 Enter |
 | 在 Windows 资源管理器打开当前目录 | 双击盒子内部空白处 |
-| 复制当前 Linux 目录路径 | 顶栏复制按钮 |
+| 复制当前 Linux 目录路径 | 单击盒子标题 |
 | 返回设置的目录 | Alt+Home |
 | 后退或前进 | 鼠标侧键或 Alt+←/→ |
 | 刷新 | F5 或 Ctrl+R |
@@ -105,7 +105,7 @@ WSLBox 支持所选 Linux 发行版中已配置的 Fcitx、Fcitx5 和 IBus。在
 
 ```powershell
 $report = Join-Path $env:TEMP "wslbox-check.json"
-Start-Process ".\WSLBox-v1.8.1.exe" -ArgumentList @("--diagnose", "`"$report`"") -Wait
+Start-Process ".\WSLBox-v1.8.2.exe" -ArgumentList @("--diagnose", "`"$report`"") -Wait
 (Get-Content $report -Raw | ConvertFrom-Json).Checks | Format-Table Name, Ok, Required, Details -Wrap
 ```
 

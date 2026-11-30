@@ -299,6 +299,7 @@ namespace WSLBox
             if (dialog.ShowDialog() != true) return;
             var box = new Settings {
                 Distro = dialog.Distro, LinuxUser = dialog.LinuxUser, Folder = dialog.Folder, Title = dialog.BoxTitle, ShowTrashTab = dialog.ShowTrashTab,
+                ShowDistributionIcon = dialog.ShowDistributionIcon,
                 X = original.X + 36, Y = original.Y + 36, Width = original.Width, Height = original.Height,
                 Bounds = original.Bounds == null ? null : new SavedWindowBounds { Left = original.Bounds.Left + 36, Top = original.Bounds.Top + 36, Width = original.Bounds.Width, Height = original.Bounds.Height },
                 BackgroundOpacity = original.BackgroundOpacity, ViewMode = original.ViewMode, IconSize = original.IconSize, IconSpacing = original.IconSpacing,

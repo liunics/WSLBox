@@ -2,6 +2,12 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md)
 
+## 1.8.2
+
+- Show the box name and Linux identity on separate lines. The second line uses username@distribution, and both lines count toward the minimum box width.
+- Optionally show the distribution icon in Folder settings. The icon is hidden by default.
+- Click the title text to copy the current folder’s Linux path. The confirmation stays in the bottom status bar.
+
 ## 1.8.1
 
 - Use a number field with up and down buttons to set icon columns.

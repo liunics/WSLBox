@@ -54,15 +54,19 @@ namespace WSLBox
         private readonly FolderHistory history = new FolderHistory();
         private readonly Border plate = new Border();
         private readonly Grid body = new Grid();
-        private readonly TextBlock title = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis };
-        private readonly TextBlock environmentLabel = new TextBlock {
-            FontSize = 10, Foreground = Theme.Muted, TextTrimming = TextTrimming.CharacterEllipsis
-        };
-        private readonly StackPanel caption = new StackPanel {
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 8, 0)
-        };
+        private readonly TextBlock title = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock environmentLabel = new TextBlock { FontSize = 10, Foreground = Theme.Muted,
+            TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly Image distroIcon = new Image { Source = Theme.LinuxIcon, Width = 20, Height = 20, Stretch = Stretch.Uniform,
+            Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+        private readonly DockPanel caption = new DockPanel { Margin = new Thickness(4, 0, 8, 0) };
+        private readonly Border captionSurface = new Border { Margin = new Thickness(0, 2, 0, 2), Padding = new Thickness(4, 0, 4, 0),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        private readonly Grid header = new Grid { Height = HeaderHeight, Background = Brushes.Transparent };
+        private double headerMinimumWidth;
         private string activeLinuxUser;
         private readonly TextBlock status = new TextBlock();
+        private bool statusInCaption;
         private readonly ListBox list = new ListBox();
         private readonly WrapPanel filters = new WrapPanel();
         private readonly DockPanel categoryBar = new DockPanel();
@@ -112,6 +116,9 @@ namespace WSLBox
         private Rect boundsBeforeDisconnect;
         private Rect sizingStart = Rect.Empty;
         private bool captionPending, captionMoving, restoringCaption;
+        private bool captionCopyPressed;
+        private readonly DispatcherTimer captionCopyTimer = new DispatcherTimer(DispatcherPriority.Input);
+        private string captionCopyPath;
         private Point captionDownScreen, captionDownLocal, captionOrigin, captionPointer;
         private double captionRatio, captionOffset;
         private PointerSnap captionSnap;
@@ -168,7 +175,7 @@ namespace WSLBox
             layout.RowDefinitions.Add(statusRow);
             plate.Child = layout; outer.Children.Add(plate); Content = outer;
 
-            var header = new Grid { Height = HeaderHeight, Background = Brushes.Transparent, Margin = new Thickness(0, 0, rightInset, 0) };
+            header.Margin = new Thickness(0, 0, rightInset, 0);
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             header.ColumnDefinitions.Add(new ColumnDefinition());
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -181,14 +188,18 @@ namespace WSLBox
             forwardButton.Content = Theme.HeaderIcon("forward");
             UpdateHistoryButtons();
             Grid.SetColumn(caption, 1);
-            caption.Children.Add(title);
-            caption.Children.Add(environmentLabel);
+            captionSurface.Style = (Style)Resources["HeaderCaption"];
+            DockPanel.SetDock(distroIcon, Dock.Left);
+            RenderOptions.SetBitmapScalingMode(distroIcon, BitmapScalingMode.HighQuality);
+            caption.Children.Add(distroIcon);
+            var captionText = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            captionText.Children.Add(title);
+            captionText.Children.Add(environmentLabel);
+            captionSurface.Child = captionText;
+            caption.Children.Add(captionSurface);
             header.Children.Add(caption);
             var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(actions, 2); header.Children.Add(actions);
-            var copyLinuxPath = HeaderButton(actions, "\uE8C8", L10n.T("ui.copy_current_folder_s_linux_path"),
-                () => CopyLinuxPaths(new[] { currentFolder }));
-            copyLinuxPath.FontFamily = new FontFamily("Segoe MDL2 Assets"); copyLinuxPath.FontSize = 16;
             var terminalButton = HeaderButton(actions, ">_", L10n.T("ui.open_in_terminal"), () => { OpenTerminal(); return Done(); });
             terminalButton.FontFamily = new FontFamily("Consolas");
             terminalButton.FontSize = 14;
@@ -204,29 +215,33 @@ namespace WSLBox
                 if (Ancestor<Button>(e.OriginalSource as DependencyObject) != null) return;
                 if (e.ClickCount == 2)
                 {
+                    captionCopyTimer.Stop();
+                    captionCopyPressed = false;
                     captionPending = false; header.ReleaseMouseCapture(); ToggleMaximized();
                     e.Handled = true; return;
                 }
+                captionCopyPressed = e.ClickCount == 1 && new Rect(captionSurface.RenderSize).Contains(e.GetPosition(captionSurface));
+                captionDownLocal = e.GetPosition(this);
                 if (!settings.Locked && e.LeftButton == MouseButtonState.Pressed)
                 {
                     captionPending = true;
                     captionSnap = PointerSnap.None; captionPeers = null;
-                    captionDownLocal = e.GetPosition(this);
                     captionDownScreen = ToDip(PointToScreen(captionDownLocal));
                     captionOrigin = new Point(Left, Top);
                     captionRatio = captionDownLocal.X / Math.Max(1, ActualWidth > 0 ? ActualWidth : Width);
                     captionOffset = captionDownLocal.Y;
                     header.CaptureMouse(); e.Handled = true;
                 }
+                else if (captionCopyPressed) { header.CaptureMouse(); e.Handled = true; }
             };
             header.MouseMove += (s, e) => {
+                if (captionCopyPressed && ExceedsDragThreshold(e.GetPosition(this) - captionDownLocal)) captionCopyPressed = false;
                 if (!captionPending || e.LeftButton != MouseButtonState.Pressed) return;
                 Point device = PointToScreen(e.GetPosition(this)), pointer = ToDip(device);
                 if (!captionMoving)
                 {
                     Vector distance = pointer - captionDownScreen;
-                    if (Math.Abs(distance.X) < SystemParameters.MinimumHorizontalDragDistance
-                        && Math.Abs(distance.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+                    if (!ExceedsDragThreshold(distance)) return;
                     captionMoving = true;
                     if (WindowState == WindowState.Maximized || settings.Maximized || settings.EdgeLayout != "" || IsShellSized())
                     {
@@ -264,8 +279,10 @@ namespace WSLBox
             };
             header.MouseLeftButtonUp += (s, e) => {
                 bool moved = captionMoving;
+                bool copyPath = !moved && captionCopyPressed && new Rect(captionSurface.RenderSize).Contains(e.GetPosition(captionSurface));
                 PointerSnap target = captionSnap;
                 captionPending = captionMoving = false;
+                captionCopyPressed = false;
                 captionSnap = PointerSnap.None;
                 ClearSnapPreview();
                 header.ReleaseMouseCapture();
@@ -277,9 +294,26 @@ namespace WSLBox
                     else ApplyPointerSnap(target, WorkAreaAt(captionDevice));
                     if (!busy && !opening) status.Visibility = Visibility.Collapsed;
                 }
+                else if (copyPath && !String.IsNullOrEmpty(currentFolder))
+                {
+                    captionCopyPath = currentFolder;
+                    captionCopyTimer.Stop();
+                    // Let a second click retain the caption's maximize gesture.
+                    captionCopyTimer.Interval = TimeSpan.FromMilliseconds(System.Windows.Forms.SystemInformation.DoubleClickTime);
+                    captionCopyTimer.Start();
+                    e.Handled = true;
+                }
+            };
+            captionCopyTimer.Tick += async (s, e) =>
+            {
+                captionCopyTimer.Stop();
+                if (closing || !IsVisible) return;
+                try { await CopyLinuxPaths(new[] { captionCopyPath }); }
+                catch (Exception ex) { Report(ex); }
             };
             header.LostMouseCapture += (s, e) => {
                 if (restoringCaption) return;
+                captionCopyPressed = false;
                 bool moved = captionMoving; captionPending = captionMoving = false;
                 captionSnap = PointerSnap.None;
                 ClearSnapPreview();
@@ -516,7 +550,13 @@ namespace WSLBox
                 thumbnailTimer.Stop();
                 LoadThumbnails();
             };
-            SetView(settings.ViewMode, false); ApplyWindowLayout(null); UpdateTitle();
+            UpdateTitle(); SetView(settings.ViewMode, false); ApplyWindowLayout(null);
+        }
+
+        private static bool ExceedsDragThreshold(Vector distance)
+        {
+            return Math.Abs(distance.X) >= SystemParameters.MinimumHorizontalDragDistance
+                || Math.Abs(distance.Y) >= SystemParameters.MinimumVerticalDragDistance;
         }
 
         private IntPtr HandleWindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -915,8 +955,9 @@ namespace WSLBox
             RoutedEventHandler load = (sender, e) =>
             {
                 if (iconGrid == null) return;
-                minimum = MinimumIconColumns();
-                maximum = MaximumIconColumns(CurrentWorkArea());
+                Rect work = CurrentWorkArea();
+                minimum = MinimumIconColumns(work);
+                maximum = MaximumIconColumns(work);
                 committed = clamp(settings.IconColumns);
                 input.Text = committed.ToString();
                 increase.IsEnabled = committed < maximum;
@@ -1068,11 +1109,13 @@ namespace WSLBox
         private void RememberMovedBox()
         {
             Rect work = WorkAreaAt(captionDevice);
+            UpdateMinimumWidth(work);
             Rect visible = BoundsIn(this);
             ScreenEdges contact = settings.SnapToEdges == false ? ScreenEdges.None
                 : WindowGeometry.Contact(visible, work);
             Size size = new Size(Width, Collapsed ? normalBounds.Height : Height);
             if (iconGrid != null) size = IconWindowSize(size, work);
+            else size.Width = Math.Max(size.Width, MinimumWidthFor(work));
             var desired = new Rect(visible.Location, new Size(size.Width, Collapsed ? visible.Height : size.Height));
             Rect settled = WindowGeometry.Contain(WindowGeometry.PreserveContact(desired, work, contact), work);
             normalBounds = new Rect(settled.Location, new Size(settled.Width, Collapsed ? size.Height : settled.Height));
@@ -1156,7 +1199,9 @@ namespace WSLBox
             if (reconnected != null) disconnectedMonitor = null;
             var area = monitor.WorkingArea;
             var work = new Rect(ToDip(new Point(area.Left, area.Top)), ToDip(new Point(area.Right, area.Bottom)));
+            UpdateMinimumWidth(work);
             if (iconGrid != null) remembered.Size = IconWindowSize(remembered.Size, work);
+            else remembered.Width = Math.Max(remembered.Width, MinimumWidthFor(work));
             Rect restored = temporaryPlacement ? WindowGeometry.TopCenterInWorkArea(remembered, work)
                 : WindowGeometry.Restore(remembered, work, null, 0, 0);
             var expected = new Rect(restored.Left, restored.Top, restored.Width, Collapsed ? 44 : restored.Height);
@@ -1305,20 +1350,45 @@ namespace WSLBox
         private void UpdateTitle()
         {
             string path = (currentFolder ?? "").TrimEnd('/');
-            title.Text = !String.IsNullOrWhiteSpace(settings.Title) ? settings.Title :
+            string name = !String.IsNullOrWhiteSpace(settings.Title) ? settings.Title :
                 path.Length == 0 ? (String.IsNullOrEmpty(settings.Distro) ? L10n.T("ui.folder_box") : settings.Distro) : path.Split('/').Last();
             string user = activeLinuxUser ?? settings.LinuxUser;
-            environmentLabel.Text = String.IsNullOrEmpty(user) ? settings.Distro : settings.Distro + " · " + user;
-            string environmentDetails = environmentLabel.Text;
+            string identity = String.IsNullOrEmpty(user) ? settings.Distro : user + "@" + settings.Distro;
+            Visibility iconVisibility = settings.ShowDistributionIcon ? Visibility.Visible : Visibility.Collapsed;
+            if (name != title.Text || identity != environmentLabel.Text || distroIcon.Visibility != iconVisibility)
+            {
+                title.Text = name;
+                environmentLabel.Text = identity;
+                distroIcon.Visibility = iconVisibility;
+                header.Measure(new Size(Double.PositiveInfinity, HeaderHeight));
+                headerMinimumWidth = Math.Ceiling(header.DesiredSize.Width + plate.Padding.Left + plate.Padding.Right
+                    + plate.BorderThickness.Left + plate.BorderThickness.Right);
+                Rect work = CurrentWorkArea();
+                UpdateMinimumWidth(work);
+                if (IsLoaded && !closing && normalBounds.Width < MinimumWidthFor(work)) ApplyViewSize();
+            }
+            string environmentDetails = identity;
             if (!String.IsNullOrEmpty(activeLinuxUser) && String.IsNullOrEmpty(settings.LinuxUser))
                 environmentDetails += " (" + L10n.T("ui.default_linux_user") + ")";
-            caption.ToolTip = title.Text + "\n" + environmentDetails + L10n.T("ui.current_folder") + currentFolder
-                + L10n.T("ui.bound_folder") + settings.Folder + "\n" + models.Count + L10n.T("ui.items");
-            if (status.Visibility == Visibility.Visible && !String.IsNullOrEmpty(status.Text)
+            string captionDetails = title.Text + "\n" + environmentDetails + L10n.T("ui.current_folder") + currentFolder
+                + L10n.T("ui.bound_folder") + settings.Folder + "\n" + models.Count + L10n.T("ui.items")
+                + "\n\n" + L10n.T("ui.copy_current_folder_s_linux_path");
+            if (statusInCaption && status.Visibility == Visibility.Visible && !String.IsNullOrEmpty(status.Text)
                 && status.Text != models.Count + L10n.T("ui.items"))
-                caption.ToolTip = Convert.ToString(caption.ToolTip) + "\n\n" + status.Text;
-            title.ToolTip = caption.ToolTip;
+                captionDetails += "\n\n" + status.Text;
+            title.ToolTip = captionDetails;
+            captionSurface.ToolTip = captionDetails;
+            distroIcon.ToolTip = environmentDetails;
             Title = "WSLBox · " + title.Text;
+        }
+
+        private async void LoadDistributionIcon(string icon)
+        {
+            if (!settings.ShowDistributionIcon) return;
+            string distro = settings.Distro;
+            distroIcon.Source = Theme.LinuxIcon;
+            ImageSource image = await WslSetup.DistributionIcon(distro, icon);
+            if (!closing && settings.ShowDistributionIcon && settings.Distro == distro && image != null) distroIcon.Source = image;
         }
         private void ApplyBackgroundOpacity()
         {
@@ -1366,9 +1436,10 @@ namespace WSLBox
             try
             {
                 ApplyAppearance();
+                Rect work = requestedWork ?? CurrentWorkArea();
+                UpdateMinimumWidth(work);
                 if (Collapsed)
                 {
-                    Rect work = requestedWork ?? CurrentWorkArea();
                     Rect edge = WindowGeometry.Half(work, settings.EdgeLayout == "right");
                     WindowState = WindowState.Normal; MinHeight = 42;
                     Width = settings.Maximized ? work.Width : settings.EdgeLayout != "" ? edge.Width : normalBounds.Width;
@@ -1382,7 +1453,6 @@ namespace WSLBox
                 }
                 else if (hoverExpanded && settings.Maximized)
                 {
-                    Rect work = requestedWork ?? CurrentWorkArea();
                     WindowState = WindowState.Normal; MinHeight = 180;
                     Left = work.Left; Top = work.Top; Width = work.Width; Height = work.Height;
                 }
@@ -1398,7 +1468,7 @@ namespace WSLBox
                     WindowState = settings.Maximized ? WindowState.Maximized : WindowState.Normal;
                     if (!settings.Maximized && settings.EdgeLayout != "")
                     {
-                        Rect edge = WindowGeometry.Half(requestedWork ?? CurrentWorkArea(), settings.EdgeLayout == "right");
+                        Rect edge = WindowGeometry.Half(work, settings.EdgeLayout == "right");
                         Width = edge.Width; Height = edge.Height; Left = edge.Left; Top = edge.Top;
                         WindowEffects.ApplyBounds(this, edge, true);
                     }
@@ -1480,23 +1550,34 @@ namespace WSLBox
                 + HeaderHeight + Math.Max(40, categoryBar.DesiredSize.Height) + StatusHeight;
         }
 
-        private int MinimumIconColumns()
+        private double MinimumWidthFor(Rect work)
         {
-            return Math.Max(1, iconGrid.Fit(MinimumBoxWidth - IconWidthOverhead()));
+            return Math.Min(work.Width, Math.Max(MinimumBoxWidth, headerMinimumWidth));
+        }
+
+        private void UpdateMinimumWidth(Rect work)
+        {
+            double available = settings.EdgeLayout == "" || settings.Maximized ? work.Width : work.Width / 2;
+            MinWidth = Math.Min(available, MinimumWidthFor(work));
+        }
+
+        private int MinimumIconColumns(Rect work)
+        {
+            return Math.Max(1, iconGrid.Fit(MinimumWidthFor(work) - IconWidthOverhead()));
         }
 
         private int MaximumIconColumns(Rect work)
         {
-            return Math.Min(512, Math.Max(MinimumIconColumns(), iconGrid.Fit(work.Width - IconWidthOverhead())));
+            return Math.Min(512, Math.Max(MinimumIconColumns(work), iconGrid.Fit(work.Width - IconWidthOverhead())));
         }
 
         private Size IconWindowSize(Size fallback, Rect work)
         {
             double horizontal = IconWidthOverhead();
-            int minimum = MinimumIconColumns();
+            int minimum = MinimumIconColumns(work);
             int maximum = MaximumIconColumns(work);
             int columns = Math.Max(minimum, Math.Min(maximum, settings.IconColumns));
-            double width = Math.Max(MinimumBoxWidth, Math.Min(work.Width, horizontal + iconGrid.Extent(columns)));
+            double width = Math.Max(MinimumWidthFor(work), Math.Min(work.Width, horizontal + iconGrid.Extent(columns)));
             double vertical = IconHeightOverhead(width);
             int minRows = Math.Max(1, iconGrid.CoverRows(MinimumBoxHeight - vertical));
             int maxRows = Math.Max(minRows, iconGrid.FitRows(work.Height - vertical));
@@ -1510,9 +1591,10 @@ namespace WSLBox
         private void ApplyViewSize(bool keepRight = false)
         {
             Rect work = CurrentWorkArea();
+            UpdateMinimumWidth(work);
             double right = normalBounds.Right;
             if (iconGrid != null) normalBounds.Size = IconWindowSize(normalBounds.Size, work);
-            else normalBounds.Size = new Size(settings.ListWidth, settings.ListHeight);
+            else normalBounds.Size = new Size(Math.Max(settings.ListWidth, MinimumWidthFor(work)), settings.ListHeight);
             if (keepRight) normalBounds.X = right - normalBounds.Width;
             normalBounds = WindowGeometry.Restore(normalBounds, work, null, 0, 0);
             StoreNormalBounds();
@@ -1534,7 +1616,7 @@ namespace WSLBox
             Rect logical = new Rect(ToDip(current.TopLeft), ToDip(current.BottomRight));
             Rect work = CurrentWorkArea();
             if (current.Width != original.Width)
-                settings.IconColumns = Math.Max(MinimumIconColumns(), iconGrid.Fit(logical.Width - IconWidthOverhead()));
+                settings.IconColumns = Math.Max(MinimumIconColumns(work), iconGrid.Fit(logical.Width - IconWidthOverhead()));
             Size fitted = IconWindowSize(logical.Size, work);
             if (current.Height != original.Height)
                 settings.IconRows = Math.Max(1, iconGrid.NearestRows(logical.Height - IconHeightOverhead(fitted.Width)));
@@ -1575,7 +1657,7 @@ namespace WSLBox
                 itemStyle = new Style(typeof(ListBoxItem), itemStyle);
                 itemStyle.Setters.Add(new Setter(MarginProperty, new Thickness(0)));
                 if (settings.IconColumns == 0)
-                    settings.IconColumns = Math.Max(MinimumIconColumns(), iconGrid.Nearest(normalBounds.Width - IconWidthOverhead()));
+                    settings.IconColumns = Math.Max(MinimumIconColumns(CurrentWorkArea()), iconGrid.Nearest(normalBounds.Width - IconWidthOverhead()));
                 if (!settings.IconRows.HasValue)
                     settings.IconRows = previousMode == "list" ? 0
                         : Math.Max(1, iconGrid.NearestRows(normalBounds.Height - IconHeightOverhead(normalBounds.Width)));
@@ -1593,7 +1675,7 @@ namespace WSLBox
                 VirtualizingStackPanel.SetIsVirtualizing(view, !icons);
                 VirtualizingStackPanel.SetVirtualizationMode(view, VirtualizationMode.Recycling);
             }
-            if (icons || previousMode != settings.ViewMode) ApplyViewSize();
+            if (icons || previousMode != settings.ViewMode || normalBounds.Width < MinWidth) ApplyViewSize();
             FitInitialIconHeight();
             QueueThumbnails();
             if (save) Persist();
@@ -1947,9 +2029,10 @@ namespace WSLBox
             catch (Exception ex) { Report(ex); }
             finally { busy = false; }
         }
-        private void Notify(string message, bool temporary = true)
+        private void Notify(string message, bool temporary = true, bool showInCaption = true)
         {
             if (closing) return;
+            statusInCaption = showInCaption;
             status.Text = message; status.ToolTip = message; status.Visibility = Collapsed ? Visibility.Collapsed : Visibility.Visible;
             UpdateTitle();
             noticeTimer.Stop(); if (temporary) noticeTimer.Start();
@@ -1972,6 +2055,7 @@ namespace WSLBox
                 if (String.IsNullOrEmpty(settings.Folder)) settings.Folder = info.Home;
                 currentFolder = settings.Folder;
                 activeLinuxUser = info.User;
+                LoadDistributionIcon(info.DistributionIcon);
                 UpdateTitle();
                 initialized = true;
                 wsl.PrepareOpen(settings.Distro);
@@ -2096,7 +2180,8 @@ namespace WSLBox
         private async Task Configure()
         {
             if (busy || opening || dragging) return;
-            var dialog = new ConfigForm(settings.Distro, settings.Folder, settings.Title, settings.ShowTrashTab != false, settings.LinuxUser);
+            var dialog = new ConfigForm(settings.Distro, settings.Folder, settings.Title, settings.ShowTrashTab != false,
+                settings.LinuxUser, settings.ShowDistributionIcon);
             Dialogs.PlaceDialog(dialog, this);
             if (dialog.ShowDialog() != true) return;
             busy = true; Notify(L10n.T("ui.checking_the_folder"), false);
@@ -2112,6 +2197,8 @@ namespace WSLBox
                 settings.LinuxUser = dialog.LinuxUser;
                 activeLinuxUser = info.User;
                 settings.Distro = dialog.Distro; settings.Title = dialog.BoxTitle; settings.Folder = reply.Path;
+                settings.ShowDistributionIcon = dialog.ShowDistributionIcon;
+                LoadDistributionIcon(info.DistributionIcon);
                 settings.ShowTrashTab = dialog.ShowTrashTab;
                 trashTab.Visibility = dialog.ShowTrashTab ? Visibility.Visible : Visibility.Collapsed;
                 wsl.PrepareOpen(settings.Distro);
@@ -2470,7 +2557,7 @@ namespace WSLBox
                 try
                 {
                     write();
-                    Notify(success);
+                    Notify(success, showInCaption: false);
                     return;
                 }
                 catch (System.Runtime.InteropServices.ExternalException ex)
@@ -2544,8 +2631,8 @@ namespace WSLBox
             if (workspace == null) RememberBounds();
             closing = true;
             ++thumbnailGeneration;
-            refreshTimer.Stop(); noticeTimer.Stop(); hoverTimer.Stop(); thumbnailTimer.Stop();
-            captionPending = captionMoving = false; captionSnap = PointerSnap.None;
+            refreshTimer.Stop(); noticeTimer.Stop(); hoverTimer.Stop(); thumbnailTimer.Stop(); captionCopyTimer.Stop();
+            captionPending = captionMoving = captionCopyPressed = false; captionSnap = PointerSnap.None;
             WindowEffects.DisableTransitions(this);
             WindowEffects.HideForClose(this);
             // Dispose the overlay before the owner is destroyed. A cached full-screen

@@ -12,6 +12,7 @@ namespace WSLBox
         private readonly string defaultUser = L10n.T("ui.default_linux_user");
         private static readonly string backendPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "backend.py");
         private readonly CheckBox showTrashTab = new CheckBox();
+        private readonly CheckBox showDistributionIcon = new CheckBox();
         private readonly TextBox folder = new TextBox(), title = new TextBox();
         private readonly TextBlock status = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Theme.PanelMuted };
         private readonly TextBlock titleHint = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Theme.PanelMuted };
@@ -25,7 +26,9 @@ namespace WSLBox
         public string Folder { get { return folder.Text.Trim(); } }
         public string BoxTitle { get { return title.Text.Trim(); } }
         public bool ShowTrashTab { get { return showTrashTab.IsChecked == true; } }
-        public ConfigForm(string distribution, string path, string boxTitle = "", bool showTrash = true, string user = "")
+        public bool ShowDistributionIcon { get { return showDistributionIcon.IsChecked == true; } }
+        public ConfigForm(string distribution, string path, string boxTitle = "", bool showTrash = true, string user = "",
+            bool showDistroIcon = false)
         {
             Title = L10n.T("ui.folder_settings"); Width = 600; MinWidth = 480;
             Icon = Branding.Image; SizeToContent = SizeToContent.Height;
@@ -62,6 +65,10 @@ namespace WSLBox
             titleHint.Margin = new Thickness(0, 0, 0, 12); layout.Children.Add(titleHint);
             layout.Children.Add(new TextBlock { Text = L10n.T("ui.windows_access_as_default_user"),
                 Foreground = Theme.PanelMuted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) });
+            showDistributionIcon.Content = L10n.T("ui.show_distribution_icon");
+            showDistributionIcon.IsChecked = showDistroIcon;
+            showDistributionIcon.Margin = new Thickness(0, 0, 0, 8);
+            layout.Children.Add(showDistributionIcon);
             showTrashTab.Content = L10n.T("ui.show_trash_tab");
             showTrashTab.IsChecked = showTrash;
             showTrashTab.Margin = new Thickness(0, 0, 0, 12);
